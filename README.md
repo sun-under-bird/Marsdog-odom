@@ -63,7 +63,7 @@ bash scripts/run_marsdog_sim.sh --scenario straight --duration 30
 bash scripts/run_marsdog_gazebo.sh --scenario straight --duration 10 --viewer
 ```
 
-另有 `stand`、`turn` 和 ROS 2 `/cmd_vel` 控制模式。Gazebo 到 CAPO 的传感器适配和室内导航验收待完成。[Gazebo 部署与验证](DEPLOYMENT.md#41-gazebo-平地步态)
+启动器默认将 Gazebo 的 IMU 和 14 轴施加力矩等数据交给 CAPO，以 500 Hz 发布 `/SMX/Odom`、`/SMX/Odom_2D` 和里程计 TF，并保存估计轨迹与真值对比。另有 `stand`、`turn` 和 ROS 2 `/cmd_vel` 模式。室内导航仍需激光与 Nav2 联调。[Gazebo 部署与验证](DEPLOYMENT.md#41-gazebo-平地步态)
 
 ### 真机 DDS 接入
 

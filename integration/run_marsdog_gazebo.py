@@ -17,11 +17,11 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
-from marsdog_model import DEFAULT_SDK, load_sdk
+from marsdog_model import DEFAULT_SDK, estimator_geometry, load_sdk
 from marsdog_urdf import DEFAULT_URDF
 
 REPO = Path(__file__).resolve().parents[1]
-STATE_FRAME = struct.Struct("=39d")
+STATE_FRAME = struct.Struct("=60d")
 TARGET_FRAME = struct.Struct("=14d")
 
 
@@ -44,7 +44,7 @@ def surface(collision, coefficient):
     element(ode, "mu2", coefficient)
 
 
-def make_world(args, motor_parameters, socket_path, policy_period):
+def make_world(args, motor_parameters, socket_path, policy_period, sample_period):
     """Translate the measured URDF link and joint frames to SDF."""
     robot = ET.parse(args.urdf).getroot()
     joints_by_child = {joint.find("child").get("link"): joint for joint in robot.findall("joint")}
@@ -123,6 +123,7 @@ def make_world(args, motor_parameters, socket_path, policy_period):
     plugin = element(model, "plugin", name="marsdog::GazeboController", filename=str(args.plugin))
     element(plugin, "policy_socket", socket_path)
     element(plugin, "policy_period_s", policy_period)
+    element(plugin, "sample_period_s", sample_period)
     for name, initial, kp, kd, limit in motor_parameters:
         motor = element(plugin, "motor")
         for key, value in zip(("name", "initial", "kp", "kd", "effort"), (name, initial, kp, kd, limit)):
@@ -155,7 +156,18 @@ def accept_policy(listener, server):
 
 
 @contextmanager
-def ros_command_source(command_ranges):
+def ros_node():
+    import rclpy
+    rclpy.init(args=[])
+    node = rclpy.create_node("marsdog_gazebo_bridge")
+    try:
+        yield node
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+def ros_command_source(node, command_ranges):
     import rclpy
     from geometry_msgs.msg import Twist
 
@@ -171,36 +183,48 @@ def ros_command_source(command_ranges):
         command[2] = min(max(wz, command_ranges["yaw"][0]), command_ranges["yaw"][1])
         received_at = time.monotonic()
 
-    rclpy.init(args=[])
-    node = rclpy.create_node("marsdog_gazebo_policy")
-    try:
-        node.create_subscription(Twist, "/cmd_vel", receive, 1)
+    node.create_subscription(Twist, "/cmd_vel", receive, 1)
 
-        def read():
-            rclpy.spin_once(node, timeout_sec=0)
-            return command if time.monotonic() - received_at <= 0.5 else np.zeros(3)
+    def read():
+        rclpy.spin_once(node, timeout_sec=0)
+        return command if time.monotonic() - received_at <= 0.5 else np.zeros(3)
 
-        yield read
-    finally:
-        node.destroy_node()
-        rclpy.try_shutdown()
+    return read
 
 
-def run(args, actor, names, motor_parameters, policy_period, command_ranges):
+def start_odometry(stack, node, args, names, geometry, sample_period):
+    import yaml
+    from gazebo_capo_odometry import GazeboOdometry
+
+    config = yaml.safe_load((REPO / "config/marsdog_sim.yaml").read_text())
+    config["fusion_estimator_node"]["ros__parameters"].update(geometry)
+    params = args.output / "config.yaml"
+    params.write_text(yaml.safe_dump(config, sort_keys=False))
+    log = stack.enter_context((args.output / "capo.log").open("w"))
+    env = {**os.environ, "CAPO_PARAMS_FILE": str(params), "ROS_LOG_DIR": str(args.output / "ros_logs")}
+    process = subprocess.Popen(["ros2", "run", "fusion_estimator", "fusion_estimator_node"],
+                               env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    stack.callback(stop_process, process)
+    bridge = GazeboOdometry(node, names, process, args.output, args.warmup, sample_period, stack)
+    bridge.wait_until_ready()
+    return bridge
+
+
+def run(args, actor, names, motor_parameters, policy_period, sample_period, command_ranges, geometry):
     command = np.array([args.vx if args.scenario == "straight" else 0.0, 0.0,
                         args.wz if args.scenario == "turn" else 0.0])
     samples = []
     stand_command = np.zeros(3)
     with ExitStack() as stack:
-        read_command = None
-        if args.scenario == "cmd_vel":
-            read_command = stack.enter_context(ros_command_source(command_ranges))
+        node = stack.enter_context(ros_node()) if not args.gait_only or args.scenario == "cmd_vel" else None
+        read_command = ros_command_source(node, command_ranges) if args.scenario == "cmd_vel" else None
+        odometry = start_odometry(stack, node, args, names, geometry, sample_period) if not args.gait_only else None
         socket_dir = stack.enter_context(tempfile.TemporaryDirectory(prefix="capo-gazebo-"))
         socket_path = str(Path(socket_dir) / "policy.sock")
         listener = stack.enter_context(socket.socket(socket.AF_UNIX, socket.SOCK_STREAM))
         listener.bind(socket_path)
         listener.listen(1)
-        make_world(args, motor_parameters, socket_path, policy_period)
+        make_world(args, motor_parameters, socket_path, policy_period, sample_period)
         log = stack.enter_context((args.output / "gazebo.log").open("w"))
         env = {**os.environ, "IGN_PARTITION": f"marsdog_{os.getpid()}"}
         iterations = math.ceil((args.warmup + args.duration + 2 * args.physics_step) / args.physics_step)
@@ -223,27 +247,34 @@ def run(args, actor, names, motor_parameters, policy_period, command_ranges):
         while frame := stream.read(STATE_FRAME.size):
             if len(frame) != STATE_FRAME.size:
                 raise RuntimeError("Incomplete Gazebo policy state")
-            t, x, y, z, w, qx, qy, qz, gx, gy, gz, *joints = STATE_FRAME.unpack(frame)
-            positions, velocities = np.array(joints[:14]), np.array(joints[14:])
+            state = STATE_FRAME.unpack(frame)
+            t, x, y, z, w, qx, qy, qz, gx, gy, gz = state[:11]
             gravity = np.array([2 * (w*qy - qx*qz), -2 * (w*qx + qy*qz),
                                 2 * (qx*qx + qy*qy) - 1])
-            yaw = math.atan2(2 * (w*qz + qx*qy), 1 - 2 * (qy*qy + qz*qz))
-            live_command = read_command() if read_command else command
-            requested = live_command if t >= args.warmup else stand_command
-            targets = actor.step(positions, velocities, np.array([gx, gy, gz]), gravity, requested)
-            if not np.isfinite(targets).all() or not np.isfinite((t, x, y, z, yaw, *gravity)).all():
-                raise RuntimeError(f"Non-finite controller state at {t:.3f} s")
-            writer.writerow([t, x, y, z, yaw, -gravity[2], requested[0], requested[2], *positions, *targets])
+            if not all(map(math.isfinite, state)):
+                raise RuntimeError(f"Non-finite Gazebo state at {t:.3f} s")
             if z < 0.14 or -gravity[2] < 0.4:
                 raise RuntimeError(f"Marsdog fell at {t:.3f} s (base height {z:.3f} m, up_z {-gravity[2]:.3f})")
-            samples.append((t, x, y, z, yaw, -gravity[2]))
+            if odometry:
+                odometry.step(state)
+            if state[17]:
+                positions, velocities = np.array(state[18:32]), np.array(state[32:46])
+                yaw = math.atan2(2 * (w*qz + qx*qy), 1 - 2 * (qy*qy + qz*qz))
+                live_command = read_command() if read_command else command
+                requested = live_command if t >= args.warmup else stand_command
+                targets = actor.step(positions, velocities, np.array([gx, gy, gz]), gravity, requested)
+                if not np.isfinite(targets).all():
+                    raise RuntimeError(f"Non-finite policy targets at {t:.3f} s")
+                writer.writerow([t, x, y, z, yaw, -gravity[2], requested[0], requested[2], *positions, *targets])
+                samples.append((t, x, y, z, yaw, -gravity[2]))
             conn.sendall(TARGET_FRAME.pack(*targets))
         if server.wait(timeout=10) != 0:
             raise RuntimeError("Gazebo server exited with an error. Inspect gazebo.log.")
         if args.viewer and viewer.poll() not in (None, 0):
             raise RuntimeError("Gazebo viewer failed. Inspect viewer.log.")
+        odometry_results = odometry.results() if odometry else None
 
-    if not samples or samples[-1][0] < args.warmup + args.duration - policy_period - args.physics_step:
+    if not samples or t < args.warmup + args.duration - sample_period - args.physics_step:
         raise RuntimeError("Gazebo stopped before the requested scenario completed")
     data = np.array(samples)
     movement = data[data[:, 0] >= args.warmup]
@@ -254,12 +285,13 @@ def run(args, actor, names, motor_parameters, policy_period, command_ranges):
     forward = float(travelled @ [math.cos(heading), math.sin(heading)])
     lateral = float(travelled @ [-math.sin(heading), math.cos(heading)])
     return {"completed": True, "scenario": args.scenario, "physics_step_s": args.physics_step,
-            "policy_hz": 1 / policy_period, "policy_updates": len(samples), "elapsed_sim_s": data[-1, 0],
+            "policy_hz": 1 / policy_period, "policy_updates": len(samples), "elapsed_sim_s": t,
             "command_source": "/cmd_vel" if args.scenario == "cmd_vel" else args.scenario,
             "command_vx_m_s": None if args.scenario == "cmd_vel" else command[0],
             "command_wz_rad_s": None if args.scenario == "cmd_vel" else command[2],
             "forward_m": forward, "lateral_m": lateral, "yaw_deg": math.degrees(dyaw),
-            "minimum_base_height_m": float(data[:, 3].min()), "minimum_base_up_z": float(data[:, 5].min())}
+            "minimum_base_height_m": float(data[:, 3].min()), "minimum_base_up_z": float(data[:, 5].min()),
+            "odometry": odometry_results}
 
 
 def main():
@@ -276,6 +308,7 @@ def main():
     parser.add_argument("--friction", type=float, default=0.6)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--viewer", action="store_true")
+    parser.add_argument("--gait-only", action="store_true", help="Run without CAPO and sensor publication")
     args = parser.parse_args()
     if not shutil.which("ign"):
         parser.error("Install Gazebo Fortress to provide the ign command")
@@ -294,6 +327,13 @@ def main():
     if (not math.isfinite(policy_period) or policy_period < args.physics_step or
             not math.isclose(round(policy_period / args.physics_step) * args.physics_step, policy_period)):
         parser.error("The physics step must divide the SDK policy interval")
+    policy_steps = round(policy_period / args.physics_step)
+    # Use the nearest policy subdivision to 500 Hz. CAPO's internal clock
+    # uses integer milliseconds, so adjacent sensor frames need at least 1 ms.
+    stride = min((i for i in range(1, policy_steps + 1) if policy_steps % i == 0 and
+                  i * args.physics_step >= 0.001), key=lambda i: abs(i * args.physics_step - 0.002))
+    sample_period = policy_period if args.gait_only else stride * args.physics_step
+    geometry = None if args.gait_only else estimator_geometry(model, names)
     actor = sdk.Actor(config, args.sdk / "sim/policy/policy.onnx")
     initial = [*config["default_joint_pos"], 0.0, 0.0]
     parameters = zip(names, initial, model.actuator_gainprm[actuators, 0],
@@ -307,7 +347,7 @@ def main():
         args.output.mkdir(parents=True, exist_ok=False)
     print(f"Results: {args.output}", flush=True)
     try:
-        summary = run(args, actor, names, parameters, policy_period, config["command_ranges"])
+        summary = run(args, actor, names, parameters, policy_period, sample_period, config["command_ranges"], geometry)
         if args.scenario == "straight" and abs(args.vx) >= 0.15:
             summary["completed"] = math.copysign(1.0, args.vx) * summary["forward_m"] >= 0.15 * abs(args.vx) * args.duration
         if args.scenario == "turn" and abs(args.wz) >= 0.2:

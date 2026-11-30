@@ -1,6 +1,6 @@
 # Marsdog CAPO 部署手册
 
-本手册面向 Ubuntu 22.04、ROS 2 Humble 和系统 Python 3.10。第 1 至第 3 节可在另一台机器复现已验证的 MuJoCo 仿真。第 4 节包含已验证的 Gazebo 平地步态，以及 Gazebo 传感器对齐和室内导航的接入步骤。项目结构见 [README](README.md)，实机板端部署见 [Marsdog 真机接入](MARSDOG_HARDWARE.md)。
+本手册面向 Ubuntu 22.04、ROS 2 Humble 和系统 Python 3.10。第 1 至第 3 节可在另一台机器复现已验证的 MuJoCo 仿真。第 4 节包含已验证的 Gazebo 平地步态与 CAPO 里程计，以及室内导航接入步骤。项目结构见 [README](README.md)，实机板端部署见 [Marsdog 真机接入](MARSDOG_HARDWARE.md)。
 
 ## 1. 克隆项目
 
@@ -97,7 +97,24 @@ bash scripts/run_marsdog_gazebo.sh --scenario straight --duration 10 --viewer
 
 启动器将仓库实测 URDF 转成 SDF，保留关节轴向、惯量、碰撞形状与网格。Gazebo 以 0.5 ms 计算连杆动力学和接触，系统插件每个物理步施加限幅后的 PD 力矩。50 Hz 策略、策略输入顺序和两个腰轴目标生成沿用 SDK。输出在 `.runtime/marsdog_gazebo/`，包含 `summary.json`、50 Hz 的 `trajectory.csv` 和 Gazebo 日志。其中位置和航向来自仿真真值。
 
-在 `elephant` 的 Gazebo Fortress 6.18 上，静立 8 秒的平面位移小于 1 mm。直行 3 秒向前约 0.64 m。转向 8 秒约 125°。20 秒直行向前约 4.70 m，同一段侧向偏移约 0.85 m，航向变化约 19°。
+Gazebo 在物理步完成后，以 500 Hz 同步采集 IMU、关节角度、角速度和施加在 14 轴上的限幅力矩。IMU 的比力由安装点的世界系速度差分、重力和姿态计算。CAPO 依据 IMU、支撑足运动学和力矩估计融合机身运动，并发布 `/SMX/Odom`、`/SMX/Odom_2D`、`odom → base_footprint` TF 和 `/SMX/ContactEstimate`。Gazebo 真值用于 `/sim/ground_truth` 与误差评估。每个场景额外保存 `inputs.csv`、`odometry.csv` 和 `comparison.png`，`summary.json` 内含匹配帧数和误差。需要单独验证步态时可加 `--gait-only`。
+
+在 `elephant` 的 Gazebo Fortress 6.18 上，以下结果只对齐了评测起点的平面位姿。500 Hz 输入均匹配到带同一时间戳的 2D、3D 里程计、TF 和接触估计，帧数含 4 秒预热。
+
+| 场景 | 匹配帧数 | 真值累计行程 | CAPO 平面 RMSE | 终点误差 |
+| --- | ---: | ---: | ---: | ---: |
+| 直行 3 秒 | 3,500 | 0.629 m | 0.13 cm | 0.34 cm |
+| 直行 20 秒 | 12,000 | 4.842 m | 1.44 cm | 2.49 cm |
+| 转向 8 秒 | 6,000 | 0.339 m | 1.58 cm | 2.69 cm |
+
+静立 8 秒的真值净位移小于 1 mm。转向 8 秒约 125°。20 秒直行的侧向偏移约 0.79 m，来自开环步态本身。误差统计使用理想仿真传感器。
+
+仿真运行时可在另一个终端查看里程计。默认 ROS 域为 74，若启动时指定了域，观测端也要使用该域。
+
+```bash
+source /opt/ros/humble/setup.bash
+ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1 ros2 topic echo --once /SMX/Odom_2D
+```
 
 ROS 2 外部速度控制使用 `geometry_msgs/msg/Twist` 的 `linear.x` 和 `angular.z`。指令按 SDK 范围限幅，超过 0.5 秒未更新时指令回零。以下命令分别在两个终端运行，使用同一隔离域做仿真验证。
 
@@ -114,7 +131,7 @@ ROS_DOMAIN_ID=178 ROS_LOCALHOST_ONLY=1 \
 
 ### 4.2 室内导航接入
 
-下一阶段需接入 Gazebo IMU、执行器力矩反馈和激光，再联调 CAPO 和 Nav2。Humble 可使用以下 ROS 2 导航组件。
+当前启动器已提供里程计和速度指令接口。室内仿真还需带激光的场景和完整的机器人 TF，再联调 SLAM 与 Nav2。Humble 可使用以下 ROS 2 导航组件。
 
 ```bash
 sudo apt install ros-humble-ros-gz ros-humble-robot-state-publisher \
@@ -138,9 +155,9 @@ flowchart LR
 
 在平地模型上加入墙体、障碍物和具有固定外参的 2D 激光，再按下节补全仿真传感器接口。
 
-### 4.3 接通时钟和传感器
+### 4.3 外部 Gazebo 世界的传感器桥接
 
-使用 `ign topic -l` 找到 SDF 中实际配置的 Gazebo 话题名。下面是 Fortress 的桥接 YAML 示例，`gz_topic_name` 要替换为实际话题。保留 Gazebo 原始 IMU 与 CAPO 对齐后的 IMU 两个话题，便于检查时间戳和坐标系。[Humble ros_gz_bridge 的类型和配置](https://github.com/gazebosim/ros_gz/tree/humble/ros_gz_bridge)
+本仓库启动器已发布 `/clock`、`/marsdog/imu` 和 `/marsdog/joint_states`。给该场景增加激光时，只桥接 `/scan`。独立运行其他 Gazebo 世界时，可用下面的 Fortress 桥接示例，并按 `ign topic -l` 的输出替换 `gz_topic_name`。[Humble ros_gz_bridge 的类型和配置](https://github.com/gazebosim/ros_gz/tree/humble/ros_gz_bridge)
 
 ```yaml
 - ros_topic_name: /clock
@@ -177,7 +194,7 @@ ros2 run ros_gz_bridge parameter_bridge --ros-args -p config_file:="$PWD/gazebo_
 
 先用一帧已知姿态和控制力矩检查惯例。Gazebo 的关节传递载荷、地面接触力，以及空或全零的 effort 数组均无法直接用于这条力矩估计链。仿真时间归零后重新启动估计器和导航节点，以重置时间戳和滤波状态。
 
-### 4.4 单独启动 CAPO
+### 4.4 为外部传感器单独启动 CAPO
 
 复用第 3 节输出的完整 `config.yaml`，其中含四条运动链、关节映射、质量、脚掌半径和 IMU 外参。使用这个配置的前提是 Gazebo 的机械模型与导出该配置的模型一致。若修改关节几何、外参、质量或足端尺寸，先更新对应参数。
 
