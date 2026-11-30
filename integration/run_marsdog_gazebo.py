@@ -21,6 +21,9 @@ from marsdog_model import DEFAULT_SDK, estimator_geometry, load_sdk
 from marsdog_urdf import DEFAULT_URDF
 
 REPO = Path(__file__).resolve().parents[1]
+HOUSE_MODELS = REPO / "assets/turtlebot3_house/models"
+# The CAD shell reaches 0.228 m above base_link. Keep the scan above it.
+LIDAR_OFFSET = (0.08, 0.0, 0.26)
 STATE_FRAME = struct.Struct("=60d")
 TARGET_FRAME = struct.Struct("=14d")
 
@@ -44,16 +47,70 @@ def surface(collision, coefficient):
     element(ode, "mu2", coefficient)
 
 
+def add_house(world):
+    model = ET.parse(HOUSE_MODELS / "turtlebot3_house/model.sdf").getroot().find("model")
+    for house_pose in model.findall(".//pose[@frame='']"):
+        del house_pose.attrib["frame"]
+    # Fortress OGRE2 uses SDF colors and mesh materials instead of Classic scripts.
+    colors = {
+        "Gazebo/Bricks": "0.62 0.39 0.31 1",
+        "Gazebo/Grey": "0.65 0.65 0.65 1",
+        "Gazebo/Wood": "0.61 0.44 0.27 1",
+    }
+    for material in model.findall(".//material"):
+        script = material.find("script")
+        if script is None:
+            continue
+        material.remove(script)
+        name = script.findtext("name")
+        color = colors.get(name)
+        if color:
+            for channel in ("ambient", "diffuse"):
+                existing = material.find(channel)
+                if existing is not None:
+                    material.remove(existing)
+                element(material, channel, color)
+        elif name == "Mailbox/Diffuse":
+            metal = element(element(material, "pbr"), "metal")
+            texture = HOUSE_MODELS / "mailbox/materials/textures/Mailbox_Diffuse.png"
+            element(metal, "albedo_map", str(texture))
+    for uri in model.findall(".//mesh/uri"):
+        path = HOUSE_MODELS / uri.text.removeprefix("model://")
+        if not path.is_file():
+            raise RuntimeError(f"Missing TurtleBot3 House mesh: {path}")
+        uri.text = path.as_uri()
+    world.append(model)
+
+
+def add_lidar(base):
+    sensor = element(base, "sensor", name="lidar", type="gpu_lidar")
+    xyz = " ".join(map(str, LIDAR_OFFSET))
+    element(sensor, "pose", f"{xyz} 0 0 0")
+    element(sensor, "ignition_frame_id", "lidar_link")
+    element(sensor, "topic", "/scan")
+    element(sensor, "always_on", "true")
+    element(sensor, "update_rate", 10)
+    lidar = element(sensor, "lidar")
+    horizontal = element(element(lidar, "scan"), "horizontal")
+    for key, value in (("samples", 360), ("resolution", 1),
+                       ("min_angle", -math.pi), ("max_angle", math.pi)):
+        element(horizontal, key, value)
+    ranges = element(lidar, "range")
+    for key, value in (("min", 0.05), ("max", 8), ("resolution", 0.01)):
+        element(ranges, key, value)
+
+
 def make_world(args, motor_parameters, socket_path, policy_period, sample_period):
     """Translate the measured URDF link and joint frames to SDF."""
     robot = ET.parse(args.urdf).getroot()
     joints_by_child = {joint.find("child").get("link"): joint for joint in robot.findall("joint")}
     root = ET.Element("sdf", version="1.8")
-    world = element(root, "world", name="marsdog_flat")
+    world = element(root, "world", name=f"marsdog_{args.world}")
     element(world, "gravity", "0 0 -9.81")
     physics = element(world, "physics", name="dart", type="ignored")
     element(physics, "max_step_size", args.physics_step)
-    element(physics, "real_time_factor", "1" if args.viewer or args.scenario == "cmd_vel" else "0")
+    real_time = args.viewer or args.scenario == "cmd_vel" or args.world == "house"
+    element(physics, "real_time_factor", "1" if real_time else "0")
     for system, filename in (("Physics", "physics"), ("SceneBroadcaster", "scene-broadcaster")):
         element(world, "plugin", name="ignition::gazebo::systems::" + system,
                 filename=f"ignition-gazebo-{filename}-system")
@@ -74,8 +131,16 @@ def make_world(args, motor_parameters, socket_path, policy_period, sample_period
         element(geometry, "size", "30 30")
     surface(collision, 1.0)
 
+    if args.world == "house":
+        add_house(world)
+        if not args.gait_only:
+            sensors = element(world, "plugin", name="ignition::gazebo::systems::Sensors",
+                              filename="ignition-gazebo-sensors-system")
+            element(sensors, "render_engine", "ogre2")
+
     model = element(world, "model", name="marsdog", canonical_link="base_link")
-    element(model, "pose", "0 0 0.278 0 0 0")
+    spawn_xy = "-3.8 3.6" if args.world == "house" else "0 0"
+    element(model, "pose", f"{spawn_xy} 0.278 0 0 0")
     element(model, "self_collide", "false")
     for source in robot.findall("link"):
         name = source.get("name")
@@ -105,6 +170,8 @@ def make_world(args, motor_parameters, socket_path, policy_period, sample_period
                         element(geometry, key, value)
                 if kind == "collision":
                     surface(shape, args.friction)
+        if name == "base_link" and args.world == "house" and not args.gait_only:
+            add_lidar(link)
 
     for source in robot.findall("joint"):
         joint = element(model, "joint", name=source.get("name"), type=source.get("type"))
@@ -205,9 +272,28 @@ def start_odometry(stack, node, args, names, geometry, sample_period):
     process = subprocess.Popen(["ros2", "run", "fusion_estimator", "fusion_estimator_node"],
                                env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     stack.callback(stop_process, process)
-    bridge = GazeboOdometry(node, names, process, args.output, args.warmup, sample_period, stack)
+    lidar_offset = LIDAR_OFFSET if args.world == "house" else None
+    bridge = GazeboOdometry(node, names, process, args.output, args.warmup, sample_period, stack,
+                            lidar_offset=lidar_offset)
     bridge.wait_until_ready()
     return bridge
+
+
+def start_scan_bridge(stack, node, output, env):
+    import rclpy
+
+    log = stack.enter_context((output / "scan_bridge.log").open("w"))
+    process = subprocess.Popen(["ros2", "run", "ros_gz_bridge", "parameter_bridge",
+                                "/scan@sensor_msgs/msg/LaserScan[ignition.msgs.LaserScan"],
+                               env={**env, "ROS_LOG_DIR": str(output / "ros_logs")},
+                               stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    stack.callback(stop_process, process)
+    deadline = time.monotonic() + 10
+    while process.poll() is None and time.monotonic() < deadline:
+        if node.count_publishers("/scan"):
+            return process
+        rclpy.spin_once(node, timeout_sec=0.05)
+    raise RuntimeError("The ROS /scan bridge did not start. Inspect scan_bridge.log.")
 
 
 def run(args, actor, names, motor_parameters, policy_period, sample_period, command_ranges, geometry):
@@ -228,8 +314,14 @@ def run(args, actor, names, motor_parameters, policy_period, sample_period, comm
         log = stack.enter_context((args.output / "gazebo.log").open("w"))
         env = {**os.environ, "IGN_PARTITION": f"marsdog_{os.getpid()}"}
         iterations = math.ceil((args.warmup + args.duration + 2 * args.physics_step) / args.physics_step)
-        server = subprocess.Popen(["ign", "gazebo", "-s", "-r", "-v", "3", "--iterations", str(iterations),
-                                   str(args.output / "world.sdf")], env=env, stdout=log, stderr=subprocess.STDOUT,
+        server_command = ["ign", "gazebo", "-s", "-r", "-v", "3", "--iterations", str(iterations)]
+        scan_bridge = None
+        if args.world == "house" and odometry:
+            scan_bridge = start_scan_bridge(stack, node, args.output, env)
+            if not args.viewer:
+                server_command.append("--headless-rendering")
+        server = subprocess.Popen([*server_command, str(args.output / "world.sdf")],
+                                  env=env, stdout=log, stderr=subprocess.STDOUT,
                                   start_new_session=True)
         stack.callback(stop_process, server)
         if args.viewer:
@@ -272,6 +364,8 @@ def run(args, actor, names, motor_parameters, policy_period, sample_period, comm
             raise RuntimeError("Gazebo server exited with an error. Inspect gazebo.log.")
         if args.viewer and viewer.poll() not in (None, 0):
             raise RuntimeError("Gazebo viewer failed. Inspect viewer.log.")
+        if scan_bridge and scan_bridge.poll() is not None:
+            raise RuntimeError("The ROS /scan bridge exited. Inspect scan_bridge.log.")
         odometry_results = odometry.results() if odometry else None
 
     if not samples or t < args.warmup + args.duration - sample_period - args.physics_step:
@@ -284,7 +378,7 @@ def run(args, actor, names, motor_parameters, policy_period, sample_period, comm
     heading = movement[0, 4]
     forward = float(travelled @ [math.cos(heading), math.sin(heading)])
     lateral = float(travelled @ [-math.sin(heading), math.cos(heading)])
-    return {"completed": True, "scenario": args.scenario, "physics_step_s": args.physics_step,
+    return {"completed": True, "world": args.world, "scenario": args.scenario, "physics_step_s": args.physics_step,
             "policy_hz": 1 / policy_period, "policy_updates": len(samples), "elapsed_sim_s": t,
             "command_source": "/cmd_vel" if args.scenario == "cmd_vel" else args.scenario,
             "command_vx_m_s": None if args.scenario == "cmd_vel" else command[0],
@@ -299,6 +393,7 @@ def main():
     parser.add_argument("--plugin", type=Path, required=True)
     parser.add_argument("--sdk", type=Path, default=DEFAULT_SDK)
     parser.add_argument("--urdf", type=Path, default=DEFAULT_URDF)
+    parser.add_argument("--world", choices=("flat", "house"), default="flat")
     parser.add_argument("--scenario", choices=("stand", "straight", "turn", "cmd_vel"), default="straight")
     parser.add_argument("--duration", type=float, default=8.0)
     parser.add_argument("--warmup", type=float, default=4.0)
@@ -316,6 +411,13 @@ def main():
         parser.error(f"Gazebo system plugin does not exist: {args.plugin}")
     if args.viewer and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         parser.error("--viewer requires a graphical session")
+    if args.world == "house" and not args.gait_only:
+        from ament_index_python.packages import PackageNotFoundError, get_package_prefix
+
+        try:
+            get_package_prefix("ros_gz_bridge")
+        except PackageNotFoundError:
+            parser.error("Install ros-humble-ros-gz-bridge to publish the house LiDAR scans")
     numeric = (args.duration, args.warmup, args.vx, args.wz, args.physics_step, args.friction)
     if (not all(map(math.isfinite, numeric)) or args.duration < 0.1 or args.warmup < 0 or
             not 0.0001 <= args.physics_step <= 0.002 or args.friction <= 0 or
@@ -355,7 +457,7 @@ def main():
         if not summary["completed"]:
             summary["failure"] = "Insufficient movement in the commanded direction"
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
-        summary = {"completed": False, "scenario": args.scenario, "failure": str(error)}
+        summary = {"completed": False, "world": args.world, "scenario": args.scenario, "failure": str(error)}
     (args.output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps(summary, indent=2))
     return 0 if summary["completed"] else 1

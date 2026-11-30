@@ -63,7 +63,9 @@ bash scripts/run_marsdog_sim.sh --scenario straight --duration 30
 bash scripts/run_marsdog_gazebo.sh --scenario straight --duration 10 --viewer
 ```
 
-启动器默认将 Gazebo 的 IMU 和 14 轴施加力矩等数据交给 CAPO，以 500 Hz 发布 `/SMX/Odom`、`/SMX/Odom_2D` 和里程计 TF，并保存估计轨迹与真值对比。另有 `stand`、`turn` 和 ROS 2 `/cmd_vel` 模式。室内导航仍需激光与 Nav2 联调。[Gazebo 部署与验证](DEPLOYMENT.md#41-gazebo-平地步态)
+启动器默认将 Gazebo 的 IMU 和 14 轴施加力矩等数据交给 CAPO，以 500 Hz 发布 `/SMX/Odom`、`/SMX/Odom_2D` 和里程计 TF，并保存估计轨迹与真值对比。另有 `stand`、`turn` 和 ROS 2 `/cmd_vel` 模式。[Gazebo 部署与验证](DEPLOYMENT.md#41-gazebo-平地步态)
+
+`--world house` 加载灵猫仿真使用的 TurtleBot3 House 房屋和家具，在同一套 Marsdog 步态和 CAPO 里程计上加入 `/scan`、`/clock` 和到激光坐标系的 TF，可接入 SLAM Toolbox。[家庭场景启动与建图接口](DEPLOYMENT.md#42-家庭场景与建图准备)
 
 ### 真机 DDS 接入
 

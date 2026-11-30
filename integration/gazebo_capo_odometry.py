@@ -8,11 +8,13 @@ import matplotlib
 import numpy as np
 import rclpy
 from builtin_interfaces.msg import Time
+from geometry_msgs.msg import TransformStamped
 from nav_msgs.msg import Odometry
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import Imu, JointState
 from std_msgs.msg import Float64MultiArray
 from tf2_msgs.msg import TFMessage
+from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
 
 from marsdog_interactive import TrajectoryTracker
 from marsdog_model import LEGS
@@ -24,7 +26,7 @@ def stamp_ns(stamp):
 
 
 class GazeboOdometry:
-    def __init__(self, node, names, estimator, output, warmup, sample_period, stack):
+    def __init__(self, node, names, estimator, output, warmup, sample_period, stack, lidar_offset=None):
         self.node = node
         self.names = names
         self.estimator = estimator
@@ -37,6 +39,16 @@ class GazeboOdometry:
         self.yaw_zero = None
         self.frame_stamp = 0
         self.messages = {}
+        self.body_tf = None
+        if lidar_offset is not None:
+            self.body_tf = TransformBroadcaster(node)
+            self.lidar_tf = StaticTransformBroadcaster(node)
+            mount = TransformStamped()
+            mount.header.frame_id = "base_link"
+            mount.child_frame_id = "lidar_link"
+            mount.transform.translation.x, mount.transform.translation.y, mount.transform.translation.z = lidar_offset
+            mount.transform.rotation.w = 1.0
+            self.lidar_tf.sendTransform(mount)
         self.clock = node.create_publisher(Clock, "/clock", 10)
         self.imu = node.create_publisher(Imu, "/marsdog/imu", 10)
         self.joints = node.create_publisher(JointState, "/marsdog/joint_states", 10)
@@ -85,6 +97,30 @@ class GazeboOdometry:
                 len(msg.data) == 12):
             self.messages["contact"] = msg
 
+    def publish_body_transform(self, planar, spatial, yaw):
+        if (spatial.header.frame_id, spatial.child_frame_id) != ("odom", "base_link"):
+            raise RuntimeError("CAPO's 3D odometry must use odom and base_link for the house TF")
+        flat, body = planar.pose.pose, spatial.pose.pose
+        dx = body.position.x - flat.position.x
+        dy = body.position.y - flat.position.y
+        cos_yaw, sin_yaw = math.cos(yaw), math.sin(yaw)
+        translation = (cos_yaw*dx + sin_yaw*dy, -sin_yaw*dx + cos_yaw*dy,
+                       body.position.z - flat.position.z)
+        # The inverse planar quaternion has only w and z components.
+        w, z = flat.orientation.w, -flat.orientation.z
+        q = body.orientation
+        rotation = (w*q.x - z*q.y, w*q.y + z*q.x, w*q.z + z*q.w, w*q.w - z*q.z)
+        if not all(map(math.isfinite, (*translation, *rotation))):
+            raise RuntimeError("Non-finite CAPO body transform")
+        message = TransformStamped()
+        message.header.stamp = spatial.header.stamp
+        message.header.frame_id = planar.child_frame_id
+        message.child_frame_id = spatial.child_frame_id
+        tf = message.transform
+        tf.translation.x, tf.translation.y, tf.translation.z = translation
+        tf.rotation.x, tf.rotation.y, tf.rotation.z, tf.rotation.w = rotation
+        self.body_tf.sendTransform(message)
+
     def step(self, state):
         t, x, y, z, w, qx, qy, qz, gx, gy, gz, ax, ay, az, vx, vy, vz, _ = state[:18]
         joints = state[18:]
@@ -128,13 +164,16 @@ class GazeboOdometry:
         if (odom.header.frame_id, odom.child_frame_id) != ("odom", "base_footprint") or (
                 transform.translation.x, transform.translation.y, transform.rotation) != (p.x, p.y, q):
             raise RuntimeError("CAPO's planar odometry and TF disagree")
-        height = self.messages["3d"].pose.pose.position.z
+        spatial = self.messages["3d"]
+        height = spatial.pose.pose.position.z
         capo_yaw = yaw_of((q.w, q.x, q.y, q.z))
         gt_yaw = yaw_of((w, qx, qy, qz))
         values = (x, y, z, gt_yaw, p.x, p.y, height, capo_yaw, velocity.x, velocity.y, vx, vy,
                   *self.messages["contact"].data[:4])
         if not all(math.isfinite(value) for value in values):
             raise RuntimeError(f"Non-finite CAPO odometry at {t:.3f} s")
+        if self.body_tf is not None:
+            self.publish_body_transform(odom, spatial, capo_yaw)
         self.odometry_csv.writerow([self.frame_stamp, *values])
         self.samples += 1
         if t >= self.warmup:

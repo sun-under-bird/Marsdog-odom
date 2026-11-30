@@ -1,6 +1,6 @@
 # Marsdog CAPO 部署手册
 
-本手册面向 Ubuntu 22.04、ROS 2 Humble 和系统 Python 3.10。第 1 至第 3 节可在另一台机器复现已验证的 MuJoCo 仿真。第 4 节包含已验证的 Gazebo 平地步态与 CAPO 里程计，以及室内导航接入步骤。项目结构见 [README](README.md)，实机板端部署见 [Marsdog 真机接入](MARSDOG_HARDWARE.md)。
+本手册面向 Ubuntu 22.04、ROS 2 Humble 和系统 Python 3.10。第 1 至第 3 节可在另一台机器复现已验证的 MuJoCo 仿真。第 4 节包含 Gazebo 平地步态、TurtleBot3 House 家庭场景、CAPO 里程计和室内导航接入步骤。项目结构见 [README](README.md)，实机板端部署见 [Marsdog 真机接入](MARSDOG_HARDWARE.md)。
 
 ## 1. 克隆项目
 
@@ -129,16 +129,36 @@ ROS_DOMAIN_ID=178 ROS_LOCALHOST_ONLY=1 \
   ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist '{linear: {x: 0.22}}'
 ```
 
-### 4.2 室内导航接入
+### 4.2 家庭场景与建图准备
 
-当前启动器已提供里程计和速度指令接口。室内仿真还需带激光的场景和完整的机器人 TF，再联调 SLAM 与 Nav2。Humble 可使用以下 ROS 2 导航组件。
+`--world house` 加载灵猫室内仿真使用的 TurtleBot3 House，沿用原房屋、家具和 `(-3.8, 3.6, 0)` 平面出生位姿。Gazebo Fortress 使用适配后的材质，模型和碰撞几何随仓库安装。[素材来源与许可证](assets/README.md)
 
 ```bash
-sudo apt install ros-humble-ros-gz ros-humble-robot-state-publisher \
-  ros-humble-navigation2 ros-humble-nav2-bringup ros-humble-slam-toolbox
+sudo apt install ros-humble-ros-gz-bridge
+bash scripts/run_marsdog_gazebo.sh --world house --scenario cmd_vel --duration 600 --viewer
 ```
 
-Gazebo 加载室内世界和 Marsdog 的模型，并提供物理、IMU 和 2D 激光。步态控制器接收 `/cmd_vel`，运行策略并驱动 14 轴。CAPO 用仿真 IMU 和力矩反馈产生里程计，SLAM Toolbox 用激光建图，Nav2 规划并产生下一步速度指令。
+在 SSH 无桌面会话中去掉 `--viewer`，Gazebo 仍使用 OGRE2 的无窗口渲染发布激光。`--duration` 是预热后的仿真时长，运行中会持续保存 500 Hz 的采样数据。默认预热 4 秒，随后接受 ROS `/cmd_vel`。在另一个终端确认激光与 TF 后，可发送一段低速指令。
+
+```bash
+source /opt/ros/humble/setup.bash
+export ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1
+ros2 topic echo --once /scan --field header
+ros2 run tf2_ros tf2_echo odom lidar_link --ros-args -p use_sim_time:=true
+```
+
+```bash
+ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1 \
+  ros2 topic pub -r 10 --times 30 /cmd_vel geometry_msgs/msg/Twist '{linear: {x: 0.20}}'
+```
+
+家庭场景发布 `/clock`、`/scan`（10 Hz、360 点、0.05～8 m）、`/SMX/Odom_2D` 和 `odom → base_footprint → base_link → lidar_link`。动态机身 TF 由同一时刻的 CAPO 2D、3D 里程计计算。模拟雷达在 `base_link` 前方 0.08 m、上方 0.26 m，安装旋转为零。SLAM Toolbox 使用带时间戳的激光和里程计 TF，发布 `map → odom`。Gazebo 真值供误差评估。后续启动建图或导航时安装所需组件，参数见[配置 TF 和 Nav2](#45-配置-tf-和-nav2)。
+
+在 `elephant` 上以 0.20 m/s 指令直行，再以 0.28 rad/s 指令转弯。桌面启动和无窗口启动均匹配到全部 7,500 帧 CAPO 输出，两次各采集 145 帧用于验证的激光，每帧都能按其时间戳查询 `odom → lidar_link`。本次短程测试的平面里程计 RMSE 为 1.35～2.21 cm，终点误差为 2.23～3.56 cm。
+
+```bash
+sudo apt install ros-humble-navigation2 ros-humble-nav2-bringup ros-humble-slam-toolbox
+```
 
 ```mermaid
 flowchart LR
@@ -153,11 +173,9 @@ flowchart LR
     Policy -->|"14 轴驱动"| World
 ```
 
-在平地模型上加入墙体、障碍物和具有固定外参的 2D 激光，再按下节补全仿真传感器接口。
-
 ### 4.3 外部 Gazebo 世界的传感器桥接
 
-本仓库启动器已发布 `/clock`、`/marsdog/imu` 和 `/marsdog/joint_states`。给该场景增加激光时，只桥接 `/scan`。独立运行其他 Gazebo 世界时，可用下面的 Fortress 桥接示例，并按 `ign topic -l` 的输出替换 `gz_topic_name`。[Humble ros_gz_bridge 的类型和配置](https://github.com/gazebosim/ros_gz/tree/humble/ros_gz_bridge)
+本仓库启动器已发布 `/clock`、`/marsdog/imu` 和 `/marsdog/joint_states`，家庭场景也会自动桥接 `/scan`。独立运行其他 Gazebo 世界时，可用下面的 Fortress 桥接示例，并按 `ign topic -l` 的输出替换 `gz_topic_name`。[Humble ros_gz_bridge 的类型和配置](https://github.com/gazebosim/ros_gz/tree/humble/ros_gz_bridge)
 
 ```yaml
 - ros_topic_name: /clock
@@ -214,8 +232,8 @@ Gazebo 适配器开始发布后，先确认 `/clock`、`/marsdog/imu`、`/marsdo
 | --- | --- |
 | `map → odom` | 建图时由 SLAM Toolbox 发布，加载已有地图时由 AMCL 发布。 |
 | `odom → base_footprint` | CAPO 的平面里程计发布。 |
-| `base_footprint → base_link` | 机器人底座 TF 发布器。需要表示步态中的机身高度、横滚和俯仰时，可从同一时间戳的 CAPO 2D、3D 位姿计算两个子坐标系之间的相对变换。 |
-| `base_link → lidar_link` 等机器人内部变换 | 由 `robot_state_publisher` 使用模型和关节状态发布。雷达坐标系以实际模型为准。 |
+| `base_footprint → base_link` | 家庭场景由 Gazebo ROS 适配器从同一时间戳的 CAPO 2D、3D 里程计计算，包含机身高度、横滚和俯仰。 |
+| `base_link → lidar_link` | 家庭场景由 Gazebo ROS 适配器发布固定雷达外参。自定义模型可由 `robot_state_publisher` 发布对应的 URDF 变换。 |
 
 每段 TF 只配置一个发布方。Gazebo 真值可用独立话题记录，供导航轨迹对比。确认 `odom → 雷达坐标系` 在激光时间戳处可查询，再启动 SLAM。
 
