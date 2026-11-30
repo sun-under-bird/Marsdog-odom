@@ -5,11 +5,28 @@
 ## 1. 克隆项目
 
 ```bash
-git clone https://github.com/sun-under-bird/Marsdog-odom.git
+git clone https://github.com/sun-under-bird/Marsdog-odom.git &&
 cd Marsdog-odom
 ```
 
-Git 中已包含仿真所用的 Marsdog V1.7 实测 `quadruped.urdf`、配套网格、MuJoCo 场景、ONNX 策略和运行器。脚本默认从仓库的 `assets/` 读取它们，也可通过 `MARSDOG_SDK`、`MARSDOG_URDF` 或仿真的 `--sdk`、`--urdf` 指定其他版本。[资产说明](assets/README.md)
+如果 Git 报 `HTTP/2 stream ... was not closed cleanly`，用 HTTP/1.1 浅克隆重试。该设置仅用于这条命令。
+
+```bash
+git -c http.version=HTTP/1.1 clone --depth 1 https://github.com/sun-under-bird/Marsdog-odom.git &&
+cd Marsdog-odom
+```
+
+如果 Git 下载仍失败，可下载 GitHub 源码包，解压后从 `Marsdog-odom-main/` 继续第 2 节。
+
+```bash
+curl -fL --http1.1 --retry 3 \
+  https://codeload.github.com/sun-under-bird/Marsdog-odom/tar.gz/refs/heads/main \
+  -o Marsdog-odom.tar.gz &&
+tar -xzf Marsdog-odom.tar.gz &&
+cd Marsdog-odom-main
+```
+
+Git 和源码包均包含仿真所用的 Marsdog V1.7 实测 `quadruped.urdf`、配套网格、MuJoCo 场景、ONNX 策略和运行器。脚本默认从仓库的 `assets/` 读取它们，也可通过 `MARSDOG_SDK`、`MARSDOG_URDF` 或仿真的 `--sdk`、`--urdf` 指定其他版本。[资产说明](assets/README.md)
 
 ## 2. 安装依赖并构建
 

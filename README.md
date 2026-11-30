@@ -45,9 +45,9 @@ flowchart LR
 目标环境为 Ubuntu 22.04 和 ROS 2 Humble。仓库自带运行仿真的实测模型、网格、策略和 SDK 运行器。先按部署手册安装系统依赖，再从仓库根目录运行。[部署手册](DEPLOYMENT.md) · [模型和 SDK](assets/README.md)
 
 ```bash
-git clone https://github.com/sun-under-bird/Marsdog-odom.git
-cd Marsdog-odom
-bash scripts/install_marsdog_sim.sh
+git clone https://github.com/sun-under-bird/Marsdog-odom.git &&
+cd Marsdog-odom &&
+bash scripts/install_marsdog_sim.sh &&
 bash scripts/run_marsdog_sim.sh --scenario straight --duration 30
 ```
 
