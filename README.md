@@ -55,6 +55,16 @@ bash scripts/run_marsdog_sim.sh --scenario straight --duration 30
 
 自动场景包括 `stand`、`straight`、`turn`、`square` 和 `all`。结果默认写到 `.runtime/marsdog/<时间>/<场景>/`，包括输入、轨迹、误差统计、图表和模型快照。[仿真适配](MARSDOG_SIM_ADAPTATION.md)
 
+### Gazebo 步态仿真
+
+安装 Gazebo Fortress、DART 物理插件并完成上述仿真环境安装后，可在桌面终端运行。脚本以 50 Hz 调用原 SDK 策略，用 14 轴力矩驱动实测模型。
+
+```bash
+bash scripts/run_marsdog_gazebo.sh --scenario straight --duration 10 --viewer
+```
+
+另有 `stand`、`turn` 和 ROS 2 `/cmd_vel` 控制模式。Gazebo 到 CAPO 的传感器适配和室内导航验收待完成。[Gazebo 部署与验证](DEPLOYMENT.md#41-gazebo-平地步态)
+
 ### 真机 DDS 接入
 
 目标板为 **RK3588**。在机器人端启动真实 LowState 发布程序，使用原生 DDS 话题 `rt/marsdog/lowstate_v1`、类型 `marsdog::LowStateV1`，默认 DDS 域为 `42`。在目标板的仓库根目录执行以下命令。脚本默认使用仓库内跨架构 SDK，将 `config` 指向已按机器人标定的 YAML。

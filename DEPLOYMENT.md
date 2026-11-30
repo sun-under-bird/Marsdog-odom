@@ -1,6 +1,6 @@
 # Marsdog CAPO 部署手册
 
-本手册面向 Ubuntu 22.04、ROS 2 Humble 和系统 Python 3.10。第 1 至第 3 节可在另一台机器复现已验证的 MuJoCo 仿真。第 4 节给出 Gazebo 室内导航的接入步骤，当前需要移植 Marsdog 步态和传感器对齐，整条导航链路待联调。项目结构见 [README](README.md)，实机板端部署见 [Marsdog 真机接入](MARSDOG_HARDWARE.md)。
+本手册面向 Ubuntu 22.04、ROS 2 Humble 和系统 Python 3.10。第 1 至第 3 节可在另一台机器复现已验证的 MuJoCo 仿真。第 4 节包含已验证的 Gazebo 平地步态，以及 Gazebo 传感器对齐和室内导航的接入步骤。项目结构见 [README](README.md)，实机板端部署见 [Marsdog 真机接入](MARSDOG_HARDWARE.md)。
 
 ## 1. 克隆项目
 
@@ -84,12 +84,40 @@ ros2 topic hz /SMX/Odom_2D
 
 ## 4. 接入 Gazebo 室内导航
 
-### 4.1 安装和分工
+### 4.1 Gazebo 平地步态
 
-在同一套 Ubuntu 22.04 / Humble 上可采用 Gazebo Fortress 和 Humble 的 `ros_gz`。以下为该组合的包与接口名称。[Gazebo Fortress 与 ROS 2 安装说明](https://gazebosim.org/docs/fortress/ros_installation/)
+在 Ubuntu 22.04 / Humble 上完成第 2 节后，安装 Gazebo Fortress 和 DART 物理插件。[Gazebo Fortress 与 ROS 2 安装说明](https://gazebosim.org/docs/fortress/ros_installation/)
 
 ```bash
-sudo apt install ignition-fortress ros-humble-ros-gz ros-humble-robot-state-publisher \
+sudo apt install ignition-fortress libignition-physics5-dartsim libqt5svg5
+bash scripts/run_marsdog_gazebo.sh --scenario straight --duration 10 --viewer
+```
+
+`--viewer` 在桌面会话中打开 Gazebo 窗口并按实时速度播放。去掉它可在 SSH 终端运行无窗口验证。默认预热 4 秒后执行指定场景。支持 `--scenario stand`、`--scenario straight --vx 0.25` 和 `--scenario turn --wz 0.3`。
+
+启动器将仓库实测 URDF 转成 SDF，保留关节轴向、惯量、碰撞形状与网格。Gazebo 以 0.5 ms 计算连杆动力学和接触，系统插件每个物理步施加限幅后的 PD 力矩。50 Hz 策略、策略输入顺序和两个腰轴目标生成沿用 SDK。输出在 `.runtime/marsdog_gazebo/`，包含 `summary.json`、50 Hz 的 `trajectory.csv` 和 Gazebo 日志。其中位置和航向来自仿真真值。
+
+在 `elephant` 的 Gazebo Fortress 6.18 上，静立 8 秒的平面位移小于 1 mm。直行 3 秒向前约 0.64 m。转向 8 秒约 125°。20 秒直行向前约 4.70 m，同一段侧向偏移约 0.85 m，航向变化约 19°。
+
+ROS 2 外部速度控制使用 `geometry_msgs/msg/Twist` 的 `linear.x` 和 `angular.z`。指令按 SDK 范围限幅，超过 0.5 秒未更新时指令回零。以下命令分别在两个终端运行，使用同一隔离域做仿真验证。
+
+```bash
+ROS_DOMAIN_ID=178 ROS_LOCALHOST_ONLY=1 \
+  bash scripts/run_marsdog_gazebo.sh --scenario cmd_vel --duration 20 --viewer
+```
+
+```bash
+source /opt/ros/humble/setup.bash
+ROS_DOMAIN_ID=178 ROS_LOCALHOST_ONLY=1 \
+  ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist '{linear: {x: 0.22}}'
+```
+
+### 4.2 室内导航接入
+
+下一阶段需接入 Gazebo IMU、执行器力矩反馈和激光，再联调 CAPO 和 Nav2。Humble 可使用以下 ROS 2 导航组件。
+
+```bash
+sudo apt install ros-humble-ros-gz ros-humble-robot-state-publisher \
   ros-humble-navigation2 ros-humble-nav2-bringup ros-humble-slam-toolbox
 ```
 
@@ -108,9 +136,9 @@ flowchart LR
     Policy -->|"14 轴驱动"| World
 ```
 
-先把 [实测 URDF 及网格](assets/marsdog_v17/quadruped.urdf) 放入 Gazebo 模型的资源路径，保持关节名、轴向、初始角和足端几何一致。以平地、墙体和少量障碍物作为第一套世界，给机身安装有固定外参的 2D 激光。SDK 的 MuJoCo 运行器负责策略输入、动作缩放、PD、限幅和两个腰关节的目标生成，Gazebo 端需要把这些逻辑接到 Gazebo 的物理与 14 轴驱动。现有基准采用 2 ms 物理步长、50 Hz 策略更新。可用 Gazebo 系统插件或经过验证的 effort 接口执行关节力矩，再测静立、直行和转向。[Gazebo 的 ros2_control 接口](https://control.ros.org/humble/doc/gz_ros2_control/doc/index.html)
+在平地模型上加入墙体、障碍物和具有固定外参的 2D 激光，再按下节补全仿真传感器接口。
 
-### 4.2 接通时钟和传感器
+### 4.3 接通时钟和传感器
 
 使用 `ign topic -l` 找到 SDF 中实际配置的 Gazebo 话题名。下面是 Fortress 的桥接 YAML 示例，`gz_topic_name` 要替换为实际话题。保留 Gazebo 原始 IMU 与 CAPO 对齐后的 IMU 两个话题，便于检查时间戳和坐标系。[Humble ros_gz_bridge 的类型和配置](https://github.com/gazebosim/ros_gz/tree/humble/ros_gz_bridge)
 
@@ -149,7 +177,7 @@ ros2 run ros_gz_bridge parameter_bridge --ros-args -p config_file:="$PWD/gazebo_
 
 先用一帧已知姿态和控制力矩检查惯例。Gazebo 的关节传递载荷、地面接触力，以及空或全零的 effort 数组均无法直接用于这条力矩估计链。仿真时间归零后重新启动估计器和导航节点，以重置时间戳和滤波状态。
 
-### 4.3 单独启动 CAPO
+### 4.4 单独启动 CAPO
 
 复用第 3 节输出的完整 `config.yaml`，其中含四条运动链、关节映射、质量、脚掌半径和 IMU 外参。使用这个配置的前提是 Gazebo 的机械模型与导出该配置的模型一致。若修改关节几何、外参、质量或足端尺寸，先更新对应参数。
 
@@ -163,7 +191,7 @@ ros2 run fusion_estimator fusion_estimator_node \
 
 Gazebo 适配器开始发布后，先确认 `/clock`、`/marsdog/imu`、`/marsdog/joint_states`、`/SMX/Odom_2D` 和 `/scan` 均可订阅。没有里程计时，优先用 `ros2 topic info -v` 核对 QoS，再检查两个输入的时间戳、姿态四元数和 14 轴 effort。
 
-### 4.4 配置 TF 和 Nav2
+### 4.5 配置 TF 和 Nav2
 
 | TF | 发布方 |
 | --- | --- |
