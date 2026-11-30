@@ -1,0 +1,247 @@
+#pragma once
+
+#include "SensorBase.h"
+#include "PointLegKinematics.h"
+
+namespace DataFusion
+{
+  class SensorLegsPos : public Sensors
+  {
+    public:
+
+    using Sensors::StateSpaceModel;
+
+    SensorLegsPos(EstimatorPortN* StateSpaceModel_):Sensors(StateSpaceModel_)
+    {
+      for(int i=0;i<MAX_CONTACT_CHAIN;i++)
+      {
+        FootIsOnGround[i] = 1;
+        FootWasOnGround[i] = 1;
+        FootLanding[i] = 0;
+        FootLastMotion[i] = 1;
+      }
+
+      MapHeightStore[0][3] = -1.0;
+      MapHeightStore[0][4] = -1.0;
+    }
+        
+    ~SensorLegsPos() override = default;
+    void SensorDataHandle(double* Message, double Time)  override;
+    
+
+    int ContactChainNum = 4;
+    static constexpr int MAX_CONTACT_CHAIN = 4;
+    static constexpr int MAX_CHAIN_NODE = 12;
+    static constexpr int MAX_PITCH_SUM_JOINT = 8;
+    static constexpr int FootNodeIndex = 3;
+
+    void ConfigurePointLeg(int leg, const std::vector<double>& geometry, double radius) {
+      if (leg < 0 || leg >= 4) throw std::invalid_argument("Invalid leg index");
+      PointChains[leg].configure(geometry, radius);
+      ConfiguredPointChain[leg] = true;
+    }
+    bool ConfiguredPointChain[4] = {false, false, false, false};
+    PointLegKinematics PointChains[4];
+    void UpdateContactState(int leg);
+    bool PointBodyAngularVelocityEnable = true;
+    bool PointRollingContactEnable = true;
+    bool PointContactWeightingEnable = false;
+    double PointBodyAngularVelocity[3] = {};
+    double PointRollingVelocity[4][3] = {}, PointPreviousRollingVelocity[4][3] = {};
+    double PointLastTimestamp = -1.0, PointSampleDt = 0.0;
+    double GravityMagnitude = 9.79;
+    bool JointsXYZAccelerationEnable = true;
+    bool JointsXYZEnable = true;
+    bool JointsXYZVelocityEnable = true;
+
+    double FootEffortThreshold = -80.0, Environement_Height_Scope = 0.08, Data_Fading_Time = 3600.0, WheelPositionMismatchThreshold = 0.1;
+    bool FootfallPositionRecordIsInitiated[MAX_CONTACT_CHAIN] = {0}, FootIsOnGround[MAX_CONTACT_CHAIN] = {0}, FootWasOnGround[MAX_CONTACT_CHAIN] = {0}, FootLastMotion[MAX_CONTACT_CHAIN] = {0}, FootLanding[MAX_CONTACT_CHAIN] = {0}, FootFallPositionAvailable = false;
+
+    double ShankPitchPrev[MAX_CONTACT_CHAIN] = {0}, ShankRollPrev[MAX_CONTACT_CHAIN] = {0};
+
+    double JointsBodyWFPosition[MAX_CONTACT_CHAIN][MAX_CHAIN_NODE][3] = {0}, JointsBodyWFEffort[MAX_CONTACT_CHAIN][MAX_CHAIN_NODE][3] = {0};
+
+    double FootBodyVel_WF[MAX_CONTACT_CHAIN][3] = {0}, FootBodyTorq_WF[MAX_CONTACT_CHAIN][3] = {0}, FootfallPositionRecord[MAX_CONTACT_CHAIN][4] = {0}, FootfallAveragePosition[3] = {0}, FootfallProbability[MAX_CONTACT_CHAIN] = {0}, WheelAnglePrev[MAX_CONTACT_CHAIN] = {0};
+
+    static constexpr int MapHeightStoreMax = 1000;
+    double MapHeightStore[MapHeightStoreMax][6] = {0};
+    int MapHeightLeg[4] = {0};
+    int MapHeightStoreCount = 0;
+    int MapHeightStoreMaxMinIndex[2] = {0};
+
+    void Joint2HipFoot(double *Message, int LegNumber);
+    void FootFallPositionRecordFun(double *Message);
+    void ClusterFootfallHeight(int LegNumber, double move_dir_z);
+    void EstimateGroundPitchAlongHeading(double& move_dir_x, double& move_dir_y, double& move_dir_z);
+
+    double FootAverageLastYaw = 0.0;
+    double FootAverageTurn = 0.0;
+
+    bool   SlopeModeEnable = true;
+    double SlopeModeTimeThreshold  = 0.85;
+    double SlopeModeAngleThreshold = 5.0 / 180.0 * M_PI;
+    double SlopeModeStepHeightThreshold  = 0.03;
+    double SlopeModeFootForceAccept  = 0.5;
+
+    bool CalculateWeightEnable = true;
+    double MinimumWeight = 40.0, TimelyWeight = 40.0;
+    static constexpr int WeightSumNum = 25;
+    static constexpr double WeightStableTime = 0.5;
+    bool WeightStableStand = false;
+    double WeightStableTimestamp = 0.0;
+    double WeightSumBuffer[WeightSumNum] = {0.0};
+    double WeightSum = 0.0;
+    int WeightSumBuffer_i = 0, WeightSumBuffer_n = 0;
+    void LoadedWeightCheck(double* Message, double Time);
+
+    bool GravityCompensateEnable = true;
+    double MotorGravityCompensate[MAX_CONTACT_CHAIN][MAX_CHAIN_NODE] = {0};
+    void GravityCompensate();
+
+    protected:
+
+    enum TFJointAxis
+    {
+      TF_AXIS_FIXED = -1,
+      TF_AXIS_X = 0,
+      TF_AXIS_Y = 1,
+      TF_AXIS_Z = 2
+    };
+
+    struct TFNode
+    {
+      // parent node index, -1 means the body frame
+      // 父节点编号，-1 表示机体坐标系（body）
+      int parent = -1;
+
+      // index of q in joint[0..15], -1 means this node is fixed
+      // q 在 joint[0..15] 中的索引，-1 表示该节点没有主动关节
+      int q_index = -1;
+
+      // index of dq in joint[16..31], -1 means unavailable
+      // dq 在 joint[16..31] 中的索引，-1 表示该节点没有可用角速度输入
+      int dq_index = -1;
+
+      // index of tau in joint[32..47], -1 means unavailable
+      // tau 在 joint[32..47] 中的索引，-1 表示该节点没有可用力矩输入
+      int tau_index = -1;
+
+      // rotation axis of this joint
+      // 该关节的转轴方向
+      int axis = TF_AXIS_FIXED;
+
+      // fixed translation from parent frame to this node, expressed in parent frame
+      // 从父节点到当前节点的固定平移，表达在父节点坐标系下
+      double t[3] = {0.0, 0.0, 0.0};
+
+      // fixed installation rotation from parent to this node
+      // 从父节点到当前节点的固定安装旋转
+      double q_fix[4] = {1.0, 0.0, 0.0, 0.0};
+
+      // mass for this motor, expressed in kg
+      // 该电机独立负载的总质量，单位 kg
+      double mass = 0.0;
+
+      // material point for this motor
+      // 该电机独立负载的质心位置
+      double com[3] = {0.0, 0.0, 0.0};
+
+      TFNode() = default;
+
+      TFNode(int parent_, int q_index_, int dq_index_, int tau_index_, int axis_, double x, double y, double z, double roll, double pitch, double yaw, double mass_ = 0.0, double com_x = 0.0, double com_y = 0.0, double com_z = 0.0)
+          : parent(parent_), q_index(q_index_), dq_index(dq_index_), tau_index(tau_index_), axis(axis_), mass(mass_)
+      {
+          t[0] = x; t[1] = y; t[2] = z;
+          com[0] = com_x; com[1] = com_y; com[2] = com_z;
+          double array_EulerZYX[3] = {roll, pitch, yaw};
+          array_eulerZYX_to_quaternion(array_EulerZYX, q_fix);
+          array_quaternion_normalize(q_fix, q_fix);
+      }
+    };
+
+    // ---------------- One contact chain / one leg kinematic description ----------------
+    // ---------------- 单条接触链 / 单条腿的运动学描述 ----------------
+    struct LegTFChain
+    {
+      // number of active TF nodes used by this chain
+      // 当前链实际使用的 TF 节点数量
+      int node_num = 0;
+
+      // TF nodes from body to end-effector
+      // 从机体到末端的 TF 节点序列
+      TFNode node[MAX_CHAIN_NODE];
+
+      // wheel radius for wheel-foot models
+      // 轮足模型的轮半径
+      double wheel_radius = 0.0;
+      
+      // wheel width for wheel-foot models
+      // 轮足模型的轮宽（胎纹）
+      double wheel_width = 0.0;
+
+      // wheel angle index in joint[0..15]
+      // 轮电机角度在 joint[0..15] 中的索引
+      int wheel_q_index = -1;
+
+      // wheel velocity index in joint[16..31]
+      // 轮电机角速度在 joint[16..31] 中的索引
+      int wheel_dq_index = -1;
+
+      // number of pitch-related joints used for wheel swing compensation
+      // 用于轮滚动摆角补偿的 pitch 相关关节数量
+      int pitch_joint_num = 0;
+      int pitch_q_index[MAX_PITCH_SUM_JOINT]  = {-1,-1,-1,-1,-1,-1,-1,-1};
+      int pitch_dq_index[MAX_PITCH_SUM_JOINT] = {-1,-1,-1,-1,-1,-1,-1,-1};
+      
+      // number of roll-related joints used for wheel swing compensation
+      // 用于轮滚动摆角补偿的 roll 相关关节数量
+      int roll_joint_num = 0;
+      int roll_q_index[MAX_PITCH_SUM_JOINT] = {-1,-1,-1,-1,-1,-1,-1,-1};
+
+      // node[n] origin position/orientation relative to body origin in world frame,
+      // node[n] 在世界坐标系中相对于身体的位置和角度
+      double node_pos_wf[MAX_CHAIN_NODE][3] = {{0.0}};
+      double node_quat_wf[MAX_CHAIN_NODE][4] = {{0.0}};
+    };
+    
+    LegTFChain LegChains_[MAX_CONTACT_CHAIN];
+  };
+
+  class SensorLegsOri : public Sensors
+  {
+    public:
+
+    using Sensors::StateSpaceModel;
+
+    SensorLegsOri(EstimatorPortN* StateSpaceModel_):Sensors(StateSpaceModel_){}
+    void SensorDataHandle(double* Message, double Time) override;
+
+    inline void SetLegsPosRef(class SensorLegsPos* ref){ legs_pos_ref_ = ref; }
+    double legori_init_weight = 0.001, legori_time_weight = 1000.0, legori_current_weight = 0.001;
+
+    bool JointsRPYEnable = false;
+    bool JointsRPYAccEnable = true;
+
+    bool CollisionDetectEnable = true;
+    int CollisionDetectedLeg = 0;
+    void CollisionDetect(double Time);
+
+    double yaw_correct  = 0.0;
+    void CorrectYawByFootfall(double* Message, double Time) ;
+
+    protected:
+
+    class SensorLegsPos* legs_pos_ref_ = nullptr;
+    double AllFootOnGroundTimestamp = 0.0;
+    
+    double CollisionVelHistery[10][3] = {{0.0}};
+    double CollisionVelMean_X = 0.0;
+    double CollisionVelMean_Y = 0.0;
+    double CollisionVelMean_Yaw = 0.0;
+    int CollisionHistoryCount = 0;
+    int CollisionHistoryIndex = 0;
+    double CollisionLastTimestamp = -1e100;
+    
+  };
+
+}

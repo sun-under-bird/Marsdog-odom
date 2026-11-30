@@ -1,0 +1,11 @@
+module marsdog {
+  @final struct LowCmdSimV1 {
+    unsigned long long state_session_id;
+    unsigned long long state_sequence;
+    double q_rad[14];
+    double dq_rad_s[14];
+    double kp[14];
+    double kd[14];
+    double tau_nm[14];
+  };
+};

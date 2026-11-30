@@ -1,0 +1,197 @@
+# Marsdog CAPO 部署手册
+
+本手册面向 Ubuntu 22.04、ROS 2 Humble 和系统 Python 3.10。第 1 至第 3 节可在另一台机器复现已验证的 MuJoCo 仿真。第 4 节给出 Gazebo 室内导航的接入步骤，当前需要移植 Marsdog 步态和传感器对齐，整条导航链路待联调。项目结构见 [README](README.md)，实机板端部署见 [Marsdog 真机接入](MARSDOG_HARDWARE.md)。
+
+## 1. 克隆项目
+
+```bash
+git clone https://github.com/sun-under-bird/Marsdog-odom.git
+cd Marsdog-odom
+```
+
+Git 中已包含仿真所用的 Marsdog V1.7 实测 `quadruped.urdf`、配套网格、MuJoCo 场景、ONNX 策略和运行器。脚本默认从仓库的 `assets/` 读取它们，也可通过 `MARSDOG_SDK`、`MARSDOG_URDF` 或仿真的 `--sdk`、`--urdf` 指定其他版本。[资产说明](assets/README.md)
+
+## 2. 安装依赖并构建
+
+先安装 ROS 2 Humble。图形仿真和 RViz 开发机可以安装官方指南中的 `ros-humble-desktop`。按 ROS 2 的指南配置 apt 源，再从仓库根目录运行下面的命令。[ROS 2 Humble 安装指南](https://docs.ros.org/en/humble/Installation/Ubuntu-Install-Debs.html)
+
+```bash
+sudo apt update
+sudo apt install build-essential cmake python3-colcon-common-extensions \
+  python3-rosdep python3-venv python3-tk libgl1 libglfw3
+
+source /opt/ros/humble/setup.bash
+```
+
+新机器第一次使用 rosdep 时运行一次 `sudo rosdep init`，然后以普通用户执行：
+
+```bash
+rosdep update
+rosdep install --from-paths . --ignore-src -r -y --rosdistro humble
+
+bash scripts/install_marsdog_sim.sh
+source "${CAPO_MARSDOG_WS:-$HOME/capo_marsdog_ws}/install/setup.bash"
+ros2 pkg executables fusion_estimator
+```
+
+安装脚本创建 Python 虚拟环境、安装依赖及构建 ROS 2 包。默认路径为 `~/capo_sim_venv` 和 `~/capo_marsdog_ws`，可通过 `CAPO_SIM_VENV` 和 `CAPO_MARSDOG_WS` 覆盖。虚拟环境通过 `--system-site-packages` 和 ROS setup 脚本使用 Humble 的 `rclpy`。
+
+## 3. 验证 MuJoCo 仿真
+
+从仓库根目录先跑无窗口直行。评测 3 秒，前面还有 4 秒预热。
+
+```bash
+CAPO_SMOKE_ROOT="$(mktemp -d "$HOME/marsdog-smoke.XXXXXX")"
+bash scripts/run_marsdog_sim.sh --scenario straight --duration 3 --output "$CAPO_SMOKE_ROOT"
+cat "$CAPO_SMOKE_ROOT/straight/summary.json"
+```
+
+检查 `completed` 为 `true`，默认 500 Hz 模型记录 3500 帧。输出目录中的 `capo.log` 记录节点日志，`inputs.csv` 保存 IMU 和关节输入，`samples.csv` 保存估计轨迹与仿真真值，`config.yaml` 保存这次运行的完整估计器参数。保留该 YAML，后续可用它单独启动 CAPO。
+
+有桌面环境时可启用键盘控制，松开按键后目标速度保持，空格或 X 停止，Esc 保存退出。[完整键盘操作](MARSDOG_INTERACTIVE.md)
+
+```bash
+bash scripts/run_marsdog_interactive.sh
+```
+
+另开终端观测运行中的仿真。当前仿真默认使用域 `72` 和同机 ROS 2 通信。有多个实例时，为各实例设不同的 `CAPO_MARSDOG_DOMAIN_ID`，观测端使用对应的 `ROS_DOMAIN_ID`。
+
+```bash
+source /opt/ros/humble/setup.bash
+export ROS_DOMAIN_ID=72
+export ROS_LOCALHOST_ONLY=1
+ros2 topic hz /SMX/Odom_2D
+```
+
+`ros2 topic hz` 按实际经过的时间测量。需要观测约 500 Hz 的实时发布速率时，给仿真加 `--realtime`，并检查设备是否跑到实时速度。模型、场景和精度复现见 [仿真适配文档](MARSDOG_SIM_ADAPTATION.md)。
+
+## 4. 接入 Gazebo 室内导航
+
+### 4.1 安装和分工
+
+在同一套 Ubuntu 22.04 / Humble 上可采用 Gazebo Fortress 和 Humble 的 `ros_gz`。以下为该组合的包与接口名称。[Gazebo Fortress 与 ROS 2 安装说明](https://gazebosim.org/docs/fortress/ros_installation/)
+
+```bash
+sudo apt install ignition-fortress ros-humble-ros-gz ros-humble-robot-state-publisher \
+  ros-humble-navigation2 ros-humble-nav2-bringup ros-humble-slam-toolbox
+```
+
+Gazebo 加载室内世界和 Marsdog 的模型，并提供物理、IMU 和 2D 激光。步态控制器接收 `/cmd_vel`，运行策略并驱动 14 轴。CAPO 用仿真 IMU 和力矩反馈产生里程计，SLAM Toolbox 用激光建图，Nav2 规划并产生下一步速度指令。
+
+```mermaid
+flowchart LR
+    World["Gazebo 室内世界与 Marsdog"] --> Align["IMU 与 14 轴状态对齐"]
+    Align --> CAPO["CAPO"]
+    CAPO -->|"里程计 / TF"| SLAM["SLAM Toolbox 或 AMCL"]
+    CAPO -->|"里程计 / TF"| Nav["Nav2"]
+    World -->|"/scan"| SLAM
+    World -->|"/scan"| Nav
+    SLAM -->|"map / TF"| Nav
+    Nav -->|"/cmd_vel"| Policy["Marsdog 步态控制器"]
+    Policy -->|"14 轴驱动"| World
+```
+
+先把 [实测 URDF 及网格](assets/marsdog_v17/quadruped.urdf) 放入 Gazebo 模型的资源路径，保持关节名、轴向、初始角和足端几何一致。以平地、墙体和少量障碍物作为第一套世界，给机身安装有固定外参的 2D 激光。SDK 的 MuJoCo 运行器负责策略输入、动作缩放、PD、限幅和两个腰关节的目标生成，Gazebo 端需要把这些逻辑接到 Gazebo 的物理与 14 轴驱动。现有基准采用 2 ms 物理步长、50 Hz 策略更新。可用 Gazebo 系统插件或经过验证的 effort 接口执行关节力矩，再测静立、直行和转向。[Gazebo 的 ros2_control 接口](https://control.ros.org/humble/doc/gz_ros2_control/doc/index.html)
+
+### 4.2 接通时钟和传感器
+
+使用 `ign topic -l` 找到 SDF 中实际配置的 Gazebo 话题名。下面是 Fortress 的桥接 YAML 示例，`gz_topic_name` 要替换为实际话题。保留 Gazebo 原始 IMU 与 CAPO 对齐后的 IMU 两个话题，便于检查时间戳和坐标系。[Humble ros_gz_bridge 的类型和配置](https://github.com/gazebosim/ros_gz/tree/humble/ros_gz_bridge)
+
+```yaml
+- ros_topic_name: /clock
+  gz_topic_name: /clock
+  ros_type_name: rosgraph_msgs/msg/Clock
+  gz_type_name: ignition.msgs.Clock
+  direction: GZ_TO_ROS
+- ros_topic_name: /scan
+  gz_topic_name: /scan
+  ros_type_name: sensor_msgs/msg/LaserScan
+  gz_type_name: ignition.msgs.LaserScan
+  direction: GZ_TO_ROS
+- ros_topic_name: /gazebo/imu_raw
+  gz_topic_name: /imu
+  ros_type_name: sensor_msgs/msg/Imu
+  gz_type_name: ignition.msgs.IMU
+  direction: GZ_TO_ROS
+```
+
+把上面内容保存为 `gazebo_bridge.yaml`。如果 Gazebo 时钟发布在 `/world/<世界名>/clock`，把第一项的 `gz_topic_name` 改为该路径，ROS 输出仍用 `/clock`。Gazebo、CAPO、状态发布器、SLAM 和 Nav2 使用同一个 ROS 域。参与 TF 和导航的节点使用 `use_sim_time:=true`。
+
+```bash
+ros2 run ros_gz_bridge parameter_bridge --ros-args -p config_file:="$PWD/gazebo_bridge.yaml"
+```
+
+传感器适配须满足以下契约。
+
+| ROS 2 输入 | CAPO 需要的数据 |
+| --- | --- |
+| `/marsdog/imu` | `sensor_msgs/msg/Imu`。提供单位姿态四元数、机身轴向角速度和加速度计比力，单位分别为 rad/s、m/s²。机器人水平静止时，机身 z 轴读数应约为 +9.81 m/s²。按 Gazebo IMU 安装姿态转换；保留模型中的实际 IMU 位置供 CAPO 补偿。 |
+| `/marsdog/joint_states` | `sensor_msgs/msg/JointState`。每帧带齐 14 个与 YAML 对应的关节名和有限的 `position`、`velocity`、`effort`，单位分别为 rad、rad/s、N·m。需检查驱动或 Gazebo 发布器给出的力矩语义，使用执行器施加的关节力矩。 |
+| 两路估计输入 | `header.stamp` 必须是同一物理采样时刻、按仿真时间递增，默认同步开启。跨频率时按源时间对齐后发布，避免用消息到达时间代替采样时间。CAPO 的两路订阅要求 Reliable QoS。 |
+| `/scan` | `sensor_msgs/msg/LaserScan`。用仿真采样时间戳，`header.frame_id` 与机器人模型的雷达坐标系一致。 |
+
+先用一帧已知姿态和控制力矩检查惯例。Gazebo 的关节传递载荷、地面接触力，以及空或全零的 effort 数组均无法直接用于这条力矩估计链。仿真时间归零后重新启动估计器和导航节点，以重置时间戳和滤波状态。
+
+### 4.3 单独启动 CAPO
+
+复用第 3 节输出的完整 `config.yaml`，其中含四条运动链、关节映射、质量、脚掌半径和 IMU 外参。使用这个配置的前提是 Gazebo 的机械模型与导出该配置的模型一致。若修改关节几何、外参、质量或足端尺寸，先更新对应参数。
+
+在已加载 ROS 和构建工作区的终端执行。当前目录中的模板 `config/marsdog_sim.yaml` 由 MuJoCo 启动器补全几何参数，独立运行时直接用本次导出的 YAML。
+
+```bash
+export CAPO_GAZEBO_PARAMS="$CAPO_SMOKE_ROOT/straight/config.yaml"
+ros2 run fusion_estimator fusion_estimator_node \
+  --ros-args --params-file "$CAPO_GAZEBO_PARAMS" -p use_sim_time:=true
+```
+
+Gazebo 适配器开始发布后，先确认 `/clock`、`/marsdog/imu`、`/marsdog/joint_states`、`/SMX/Odom_2D` 和 `/scan` 均可订阅。没有里程计时，优先用 `ros2 topic info -v` 核对 QoS，再检查两个输入的时间戳、姿态四元数和 14 轴 effort。
+
+### 4.4 配置 TF 和 Nav2
+
+| TF | 发布方 |
+| --- | --- |
+| `map → odom` | 建图时由 SLAM Toolbox 发布，加载已有地图时由 AMCL 发布。 |
+| `odom → base_footprint` | CAPO 的平面里程计发布。 |
+| `base_footprint → base_link` | 机器人底座 TF 发布器。需要表示步态中的机身高度、横滚和俯仰时，可从同一时间戳的 CAPO 2D、3D 位姿计算两个子坐标系之间的相对变换。 |
+| `base_link → lidar_link` 等机器人内部变换 | 由 `robot_state_publisher` 使用模型和关节状态发布。雷达坐标系以实际模型为准。 |
+
+每段 TF 只配置一个发布方。Gazebo 真值可用独立话题记录，供导航轨迹对比。确认 `odom → 雷达坐标系` 在激光时间戳处可查询，再启动 SLAM。
+
+从 Humble 自带配置开始。在任一已加载 ROS 的终端执行以下命令，然后修改两份本地副本。
+
+```bash
+mkdir -p "$HOME/marsdog_nav"
+cp "$(ros2 pkg prefix --share nav2_bringup)/params/nav2_params.yaml" \
+  "$HOME/marsdog_nav/nav2.yaml"
+cp "$(ros2 pkg prefix --share slam_toolbox)/config/mapper_params_online_async.yaml" \
+  "$HOME/marsdog_nav/slam.yaml"
+```
+
+- SLAM Toolbox 使用 `odom_frame: odom`、`map_frame: map`、`base_frame: base_footprint`、`scan_topic: /scan`，建图时用 `mode: mapping`。
+- Nav2 的 `bt_navigator`、`local_costmap`、`global_costmap`、`behavior_server` 中的 `robot_base_frame` 设为 `base_footprint`。把 `bt_navigator`、`controller_server` 和 `velocity_smoother` 的 `odom_topic` 设为 `/SMX/Odom_2D`。AMCL 的 `base_frame_id` 设为 `base_footprint`，激光源统一用 `/scan`。
+- 两张代价地图使用 Marsdog 实际占地轮廓 `footprint`，覆盖正常步态时机身和四足外缘。DWB 和速度平滑器的横向速度设为零，限制 `linear.x` 和 `angular.z` 在 SDK 策略范围内，分别为 −0.30～0.40 m/s 和 ±0.60 rad/s。步态控制器在同一个 `/cmd_vel` 接口上处理限幅及指令超时回零。
+
+建图、导航和 RViz 分别在不同终端启动。第一次可先手动控制机器人走一圈，确认地图与实际墙面重合、代价地图能看到障碍，再在 RViz 发导航目标。[SLAM Toolbox](https://docs.ros.org/en/humble/p/slam_toolbox/) · [Nav2 Bringup](https://docs.ros.org/en/humble/p/nav2_bringup/)
+
+```bash
+ros2 launch slam_toolbox online_async_launch.py \
+  use_sim_time:=true slam_params_file:="$HOME/marsdog_nav/slam.yaml"
+
+ros2 launch nav2_bringup navigation_launch.py \
+  use_sim_time:=true params_file:="$HOME/marsdog_nav/nav2.yaml"
+
+ros2 run rviz2 rviz2 -d "$(ros2 pkg prefix --share nav2_bringup)/rviz/nav2_default_view.rviz" \
+  --ros-args -p use_sim_time:=true
+```
+
+将地图保存后，通过 AMCL 复用。切换前结束建图和旧 Nav2 进程，启动新 launch 后在 RViz 使用 **2D Pose Estimate** 初始化，再用 **Nav2 Goal** 下发目标。
+
+```bash
+ros2 run nav2_map_server map_saver_cli -f "$HOME/marsdog_nav/indoor" \
+  --ros-args -p use_sim_time:=true
+ros2 launch nav2_bringup bringup_launch.py \
+  slam:=false use_sim_time:=true map:="$HOME/marsdog_nav/indoor.yaml" \
+  params_file:="$HOME/marsdog_nav/nav2.yaml"
+```
+
+验收顺序为静立与低速直行、原地转向、CAPO 里程计时间戳与 TF、激光建图、最后执行一次含转弯和绕障的目标点导航。分别记录里程计漂移、到点误差与控制是否超时，Gazebo 真值用于评分。

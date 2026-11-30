@@ -1,0 +1,20 @@
+module marsdog {
+  @final struct LowStateV1 {
+    unsigned long long session_id;
+    unsigned long long sample_sequence;
+    double snapshot_mono_s;
+    double q_rad[14];
+    double dq_rad_s[14];
+    double tau_driver_nm[14];
+    double feedback_mono_s[14];
+    unsigned long long feedback_seq[14];
+    unsigned long joint_flags[14];
+    unsigned long fault_code[14];
+    double acc_m_s2[3];
+    double gyro_rad_s[3];
+    double orientation_wxyz[4];
+    double imu_mono_s[3];
+    unsigned long long imu_seq[3];
+    unsigned long imu_flags;
+  };
+};

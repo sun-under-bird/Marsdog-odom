@@ -1,0 +1,98 @@
+{
+  "source": "/home/sunbird/CAPO-Go2-Odometry/.runtime/marsdog/20261109-123414-658303/straight",
+  "purpose": "offline diagnostic only; no estimator modification",
+  "contact_reference": "recorded poses reconstructed in MuJoCo: foot/plane distance <= 0",
+  "frames": 17000,
+  "moving_frames": 14000,
+  "sample_selection": "straight run after warmup + 2 seconds",
+  "mean_truth_forward_m_s": 0.21205856871961792,
+  "mean_capo_forward_m_s": 0.1918754403366771,
+  "motor_count": 14,
+  "actuator_count": 14,
+  "waist_angle_range_deg": {
+    "waist_yaw_joint": [
+      -5.063053694839113,
+      4.93366282133636
+    ],
+    "waist_pitch_joint": [
+      -0.2568161809790386,
+      5.628086118660272
+    ]
+  },
+  "velocity_observations": {
+    "estimated_contact": {
+      "current_joint_only": {
+        "samples": 14000,
+        "mean_forward_m_s": 0.1917097115899359,
+        "mean_forward_error_m_s": -0.020348857129681975,
+        "horizontal_rmse_m_s": 0.09848278349507662
+      },
+      "with_body_angular_velocity": {
+        "samples": 14000,
+        "mean_forward_m_s": 0.19210693858025626,
+        "mean_forward_error_m_s": -0.01995163013936164,
+        "horizontal_rmse_m_s": 0.06909616873131426
+      },
+      "assuming_sphere_center_fixed": {
+        "samples": 14000,
+        "mean_forward_m_s": 0.17568189295671494,
+        "mean_forward_error_m_s": -0.03637667576290298,
+        "horizontal_rmse_m_s": 0.06951742886833107
+      }
+    },
+    "geometry_contact": {
+      "current_joint_only": {
+        "samples": 14000,
+        "mean_forward_m_s": 0.20537320069924597,
+        "mean_forward_error_m_s": -0.006685368020371945,
+        "horizontal_rmse_m_s": 0.08426628380930991
+      },
+      "with_body_angular_velocity": {
+        "samples": 14000,
+        "mean_forward_m_s": 0.20518791820079466,
+        "mean_forward_error_m_s": -0.0068706505188232524,
+        "horizontal_rmse_m_s": 0.03707689032390279
+      },
+      "assuming_sphere_center_fixed": {
+        "samples": 14000,
+        "mean_forward_m_s": 0.18723139575100453,
+        "mean_forward_error_m_s": -0.024827172968613406,
+        "horizontal_rmse_m_s": 0.040994366609329515
+      }
+    }
+  },
+  "per_leg": {
+    "fl": {
+      "predicted_contact_precision": 0.9377609108159393,
+      "predicted_contact_recall": 0.9933002813881817,
+      "sphere_bottom_forward_velocity_when_both_contact_m_s": 0.017137231333510555,
+      "material_contact_forward_slip_when_both_contact_m_s": 0.002868622129539352,
+      "waist_velocity_horizontal_rms_m_s": 0.12854491799203802,
+      "center_velocity_finite_difference_horizontal_rmse_m_s": 0.018326010852855755
+    },
+    "fr": {
+      "predicted_contact_precision": 0.9216643123153975,
+      "predicted_contact_recall": 0.9936314550740689,
+      "sphere_bottom_forward_velocity_when_both_contact_m_s": 0.024916776117848663,
+      "material_contact_forward_slip_when_both_contact_m_s": 0.007927144325183558,
+      "waist_velocity_horizontal_rms_m_s": 0.13580473424151493,
+      "center_velocity_finite_difference_horizontal_rmse_m_s": 0.018742618099917684
+    },
+    "rl": {
+      "predicted_contact_precision": 0.9422897507663601,
+      "predicted_contact_recall": 0.8074463225216995,
+      "sphere_bottom_forward_velocity_when_both_contact_m_s": 0.02288153474291655,
+      "material_contact_forward_slip_when_both_contact_m_s": 0.002063542839050654,
+      "waist_velocity_horizontal_rms_m_s": 0.0,
+      "center_velocity_finite_difference_horizontal_rmse_m_s": 0.01871683525227465
+    },
+    "rr": {
+      "predicted_contact_precision": 0.9662441627751834,
+      "predicted_contact_recall": 0.8507988721804511,
+      "sphere_bottom_forward_velocity_when_both_contact_m_s": 0.017473690491975585,
+      "material_contact_forward_slip_when_both_contact_m_s": -0.0029893869958554104,
+      "waist_velocity_horizontal_rms_m_s": 0.0,
+      "center_velocity_finite_difference_horizontal_rmse_m_s": 0.014999590021990226
+    }
+  }
+}

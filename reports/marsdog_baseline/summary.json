@@ -1,0 +1,163 @@
+{
+  "completed": true,
+  "failure": null,
+  "scenario": "square",
+  "all_frames": 110730,
+  "simulation_hz": 500.0,
+  "wall_time_s": 87.42768190400056,
+  "foot_sensor_input": false,
+  "joint_torque_source": "MuJoCo qfrc_actuator",
+  "foot_force_threshold_N": -8.0,
+  "alignment": "initial SE(2) pose only; no scale fitting",
+  "duration_s": 217.46000000032956,
+  "samples": 108731,
+  "ground_truth_path_m": 41.50320920099145,
+  "endpoint_error_m": 0.032118857360982134,
+  "endpoint_error_percent_of_path": 0.07738885252327635,
+  "position_rmse_m": 0.7228505978382816,
+  "max_position_error_m": 1.0988739698557284,
+  "gt_endpoint_distance_from_start_m": 0.012841864364965035,
+  "odom_endpoint_distance_from_start_m": 0.03274121434258631,
+  "yaw_rmse_deg": 0.01381298122272733,
+  "velocity_rmse_m_s": 0.08278636257041536,
+  "height_rmse_m": 0.0077603139294859,
+  "mean_equivalent_fz_N": [
+    -19.5318218504707,
+    -19.313350406606347,
+    -14.622832241919056,
+    -14.593817249971785
+  ],
+  "contact_fraction": [
+    0.575815544784836,
+    0.5703525213600538,
+    0.5516274107660188,
+    0.5544049075240731
+  ],
+  "waist_angle_range_rad": {
+    "waist_yaw_joint": [
+      -0.08782760276052316,
+      0.09157972417764812
+    ],
+    "waist_pitch_joint": [
+      -0.004482287930481857,
+      0.11194516239591401
+    ]
+  },
+  "square": {
+    "side_length_m": 10.0,
+    "nominal_perimeter_m": 40.0,
+    "route_completed": true,
+    "final_phase": "done",
+    "route_pose_source": "MuJoCo position and IMU yaw for waypoint control only",
+    "origin_world_xy": [
+      0.998110289536936,
+      -0.5006285258476995
+    ],
+    "waypoints_world_xy": [
+      [
+        0.998110289536936,
+        -0.5006285258476995
+      ],
+      [
+        8.658826191215278,
+        5.926924031212615
+      ],
+      [
+        2.231273634154964,
+        13.587639932890959
+      ],
+      [
+        -5.429442267523378,
+        7.160087375830643
+      ],
+      [
+        0.998110289536936,
+        -0.5006285258476995
+      ]
+    ],
+    "corners": [
+      {
+        "side": 1,
+        "time_s": 54.42000000002054,
+        "target_world_xy": [
+          8.658826191215278,
+          5.926924031212615
+        ],
+        "actual_world_xy": [
+          8.655449922183017,
+          5.914470263860618
+        ],
+        "yaw_rad": 0.706592633045416
+      },
+      {
+        "side": 2,
+        "time_s": 109.99999999992504,
+        "target_world_xy": [
+          2.231273634154964,
+          13.587639932890959
+        ],
+        "actual_world_xy": [
+          2.243544064372682,
+          13.580008566783603
+        ],
+        "yaw_rad": 2.2648553901491324
+      },
+      {
+        "side": 3,
+        "time_s": 165.92000000006414,
+        "target_world_xy": [
+          -5.429442267523378,
+          7.160087375830643
+        ],
+        "actual_world_xy": [
+          -5.4219614581622295,
+          7.170149322793997
+        ],
+        "yaw_rad": -2.45860560491969
+      },
+      {
+        "side": 4,
+        "time_s": 221.46000000032933,
+        "target_world_xy": [
+          0.998110289536936,
+          -0.5006285258476995
+        ],
+        "actual_world_xy": [
+          0.987564023009721,
+          -0.4933011973642
+        ],
+        "yaw_rad": -0.886313123856169
+      }
+    ],
+    "corner_odometry": [
+      {
+        "side": 1,
+        "time_s": 54.42000000002054,
+        "side_chord_m": 9.989411530786462,
+        "waypoint_error_m": 0.012903314064063785,
+        "odometry_error_m": 0.7679970154578679
+      },
+      {
+        "side": 2,
+        "time_s": 109.99999999992504,
+        "side_chord_m": 9.993648693195187,
+        "waypoint_error_m": 0.014449955238421512,
+        "odometry_error_m": 1.0911819120253985
+      },
+      {
+        "side": 3,
+        "time_s": 165.92000000006414,
+        "side_chord_m": 9.992310565818709,
+        "waypoint_error_m": 0.012538153189015024,
+        "odometry_error_m": 0.7816879469393837
+      },
+      {
+        "side": 4,
+        "time_s": 221.46000000032933,
+        "side_chord_m": 9.990520044957893,
+        "waypoint_error_m": 0.012841864364965035,
+        "odometry_error_m": 0.032118857360982134
+      }
+    ]
+  }
+}

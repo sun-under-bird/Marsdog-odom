@@ -1,0 +1,57 @@
+{
+  "completed": true,
+  "failure": null,
+  "scenario": "teleop",
+  "all_frames": 12060,
+  "termination": "user_exit",
+  "trajectory_sample_hz": 50.0,
+  "simulation_hz": 500.0,
+  "wall_time_s": 29.77833865700086,
+  "foot_sensor_input": false,
+  "joint_torque_source": "MuJoCo qfrc_actuator",
+  "foot_force_threshold_N": -8.0,
+  "alignment": "initial SE(2) pose only; no scale fitting",
+  "duration_s": 20.11999999999773,
+  "samples": 1007,
+  "ground_truth_path_m": 2.5094936237670593,
+  "endpoint_error_m": 0.06260656818572494,
+  "endpoint_error_percent_of_path": 2.494788892579243,
+  "position_rmse_m": 0.037278111207632,
+  "max_position_error_m": 0.06361858692210251,
+  "gt_endpoint_distance_from_start_m": 1.7640984359858578,
+  "odom_endpoint_distance_from_start_m": 1.788850693266735,
+  "yaw_rmse_deg": 0.0008051378108370097,
+  "velocity_rmse_m_s": 0.01194781613858197,
+  "height_rmse_m": 0.008947392273393364,
+  "mean_equivalent_fz_N": [
+    -21.56245637172232,
+    -20.175544449506244,
+    -12.748364468013577,
+    -12.678826744145645
+  ],
+  "contact_fraction": [
+    0.6613704071499503,
+    0.634558093346574,
+    0.6196623634558094,
+    0.6196623634558094
+  ],
+  "waist_angle_range_rad": {
+    "waist_yaw_joint": [
+      -0.08655315411583021,
+      0.0910243193162284
+    ],
+    "waist_pitch_joint": [
+      -0.0044543600845756825,
+      0.09123375457357792
+    ]
+  },
+  "validation": "Real X11 keyboard events sent to both the Tk panel and the native MuJoCo viewer in an isolated display",
+  "verified_commands": [
+    "forward 0.25 m/s",
+    "turn 0.3 rad/s",
+    "reverse -0.20 m/s",
+    "stop",
+    "Escape and successful save"
+  ],
+  "automatic_regression": "3500 straight-run input frames unchanged from measured-final/straight"
+}

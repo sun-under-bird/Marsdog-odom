@@ -1,0 +1,182 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mujoco model="marsdog_v17">
+  <compiler angle="radian" meshdir="meshes" inertiafromgeom="false" eulerseq="XYZ" fusestatic="false" />
+  <option timestep="0.002" gravity="0 0 -9.81" />
+  <asset>
+    <mesh name="mesh_0" file="base_link_complete.stl" scale="1 1 1" />
+    <mesh name="mesh_1" file="waist_pitch.stl" scale="1 1 1" />
+    <mesh name="mesh_2" file="waist_yaw.stl" scale="1 1 1" />
+    <mesh name="mesh_3" file="fl_hip_pitch.stl" scale="1 1 1" />
+    <mesh name="mesh_4" file="fl_thigh_roll.stl" scale="1 1 1" />
+    <mesh name="mesh_5" file="fl_calf.stl" scale="1 1 1" />
+    <mesh name="mesh_6" file="fl_foot.stl" scale="1 1 1" />
+    <mesh name="mesh_7" file="fr_hip_pitch.stl" scale="1 1 1" />
+    <mesh name="mesh_8" file="fr_thigh_roll.stl" scale="1 1 1" />
+    <mesh name="mesh_9" file="fr_calf.stl" scale="1 1 1" />
+    <mesh name="mesh_10" file="fr_foot.stl" scale="1 1 1" />
+    <mesh name="mesh_11" file="imu_link.stl" scale="1 1 1" />
+    <mesh name="mesh_12" file="rl_hip_pitch.stl" scale="1 1 1" />
+    <mesh name="mesh_13" file="rl_thigh_roll.stl" scale="1 1 1" />
+    <mesh name="mesh_14" file="rl_calf.stl" scale="1 1 1" />
+    <mesh name="mesh_15" file="rl_foot.stl" scale="1 1 1" />
+    <mesh name="mesh_16" file="rr_hip_pitch.stl" scale="1 1 1" />
+    <mesh name="mesh_17" file="rr_thigh_roll.stl" scale="1 1 1" />
+    <mesh name="mesh_18" file="rr_calf.stl" scale="1 1 1" />
+    <mesh name="mesh_19" file="rr_foot.stl" scale="1 1 1" />
+  </asset>
+  <worldbody>
+    <body name="base_link">
+      <freejoint name="root" />
+      <inertial pos="-0.00077777611437619 -0.0025535958046679 0.0016796053176289" mass="3.3112586477371" fullinertia="0.0035009353795225 0.011020374771866 0.010051600431935 -0.00010733099795167 0.0011571888882667 3.6897539823901e-05" />
+      <geom pos="0 0 0" euler="0 0 0" name="base_link_visual_0" contype="0" conaffinity="0" group="2" type="mesh" mesh="mesh_0" />
+      <geom pos="-0.0333499893764 -0.0257500006372 0.0229500003502" euler="0 0 0" name="base_link_collision_0" contype="1" conaffinity="1" group="3" type="box" size="0.04203824768065 0.0223517530918 0.042728074646" />
+      <geom pos="0.0702882475644 -0.00347080272494 -0.02295" euler="0 -1.57079632679 -1.57079632679" name="base_link_collision_1" contype="1" conaffinity="1" group="3" type="box" size="0.0311 0.0361 0.0271274448395" />
+      <geom pos="0.00468824794591 -0.00299824756442 -0.0192421144485" euler="0 0 1.57079632679" name="base_link_collision_2" contype="1" conaffinity="1" group="3" type="box" size="0.0271 0.03770000038145 0.02629211483" />
+      <geom pos="-0.0752914058003 -0.0263017526394 0.0229184577188" euler="-1.57079632679 -0.105766952671 0" name="base_link_collision_3" contype="1" conaffinity="1" group="3" type="cylinder" size="0.0393816969233 0.0228000000477" />
+      <geom pos="0.0752882475644 -0.0304982475644 -0.000949999999975" euler="1.57079632679 0 0" name="base_link_collision_4" contype="1" conaffinity="1" group="3" type="box" size="0.0181 0.0056 0.0041" />
+      <geom pos="0.0752736067563 0.00280175238789 -0.022948169899" euler="0 -1.57079632679 -1.57079632679" name="base_link_collision_5" contype="1" conaffinity="1" group="3" type="cylinder" size="0.0286147350009 0.0258000000477" />
+      <geom pos="-0.0753020034309 0.0202982477683 0.0229785598685" euler="1.57079632679 -0.243298897728 0" name="base_link_collision_6" contype="1" conaffinity="1" group="3" type="cylinder" size="0.0393816969233 0.0228000000477" />
+      <geom pos="-0.0333499893764 0.0197464953199 0.0229500003502" euler="0 0 0" name="base_link_collision_7" contype="1" conaffinity="1" group="3" type="box" size="0.04203824768065 0.02235175262245 0.042728074646" />
+      <geom pos="0.064020175144 -0.00299824756442 0.0583499982834" euler="0 0 0" name="base_link_collision_8" contype="1" conaffinity="1" group="3" type="box" size="0.058149999237 0.04239999923705 0.051499998665" />
+      <body name="waist_pitch" pos="0.0752882475644 0.00300175243558 -0.02295" euler="0 0 0">
+        <joint name="waist_pitch_joint" type="hinge" axis="0 1 0" limited="true" range="0 0.785398163397" armature="0.001" frictionloss="0" damping="0" />
+        <inertial pos="0.0557915155535 -0.00870782824293 -0.00518867509917" mass="0.3824" fullinertia="0.00018431088864 0.000246059229116 0.000261438617627 -4.15097635233e-05 1.22356134108e-05 5.37297856629e-06" />
+        <geom pos="0 0 0" euler="0 0 0" name="waist_pitch_visual_0" contype="0" conaffinity="0" group="2" type="mesh" mesh="mesh_1" />
+        <geom pos="0.0367537889481 -0.00600436162949 0.00250000000002" euler="0 -1.57079632679 1.57079632679" name="waist_pitch_collision_0" contype="1" conaffinity="1" group="3" type="box" size="0.0191 0.053346211052 0.0307956381798" />
+        <geom pos="0.0614853844004 -0.00600202157814 -0.00679999995229" euler="-3.14159265359 0 1.83259571459" name="waist_pitch_collision_1" contype="1" conaffinity="1" group="3" type="cylinder" size="0.0286147350009 0.0258000000477" />
+        <body name="waist_yaw" pos="0.0615 -0.006 -0.007" euler="0 0 0">
+          <joint name="waist_yaw_joint" type="hinge" axis="0 0 1" limited="true" range="-1.3962634016 1.3962634016" armature="0.001" frictionloss="0" damping="0" />
+          <inertial pos="0.0547489833227 -2.79279056334e-07 0.0519180533025" mass="0.94616" fullinertia="0.00111217392562 0.000970641405473 0.00136103473092 2.02150924544e-07 -7.3030221868e-05 1.19648952224e-06" />
+          <geom pos="0 0 0" euler="0 0 0" name="waist_yaw_visual_0" contype="0" conaffinity="0" group="2" type="mesh" mesh="mesh_2" />
+          <geom pos="0.0638796533647 0.0233000002038 0.0528684537156" euler="-1.57079632679 -0.105766952671 -3.14159265359" name="waist_yaw_collision_0" contype="1" conaffinity="1" group="3" type="cylinder" size="0.0393816969233 0.0228000000477" />
+          <geom pos="0 0 0.0313999999285" euler="0 0 1.57079632679" name="waist_yaw_collision_1" contype="1" conaffinity="1" group="3" type="box" size="0.0271 0.0201 0.0055999998808" />
+          <geom pos="0.0219382369409 -0.0227482477554 0.052899996347" euler="1.57079632679 0 1.57079632679" name="waist_yaw_collision_2" contype="1" conaffinity="1" group="3" type="box" size="0.02235175262245 0.042728074646 0.04203824768065" />
+          <geom pos="0.0219382369409 0.0227482482016 0.052899996347" euler="1.57079632679 0 1.57079632679" name="waist_yaw_collision_3" contype="1" conaffinity="1" group="3" type="box" size="0.0223517530918 0.042728074646 0.04203824768065" />
+          <geom pos="0.0638902509953 -0.0233000002038 0.0529285558653" euler="1.57079632679 -0.243298897728 3.14159265359" name="waist_yaw_collision_4" contype="1" conaffinity="1" group="3" type="cylinder" size="0.0393816969233 0.0228000000477" />
+          <body name="fl_hip_pitch" pos="0.0638764951289 0.057 0.0528999959968" euler="0 0 0">
+            <joint name="fl_hip_pitch_joint" type="hinge" axis="0 1 0" limited="true" range="-1.0471975512 0.785398163397" armature="0.0042" frictionloss="0" damping="0" />
+            <inertial pos="0.0613011230307 -0.000879654177405 5.99293001879e-05" mass="0.367725973399" fullinertia="0.000148159121471 0.000344470225885 0.00033619372604 -2.01422979905e-05 4.83053090804e-07 -2.71172528927e-07" />
+            <geom pos="0 -0.00500000000001 0" euler="0 0 0" name="fl_hip_pitch_visual_0" contype="0" conaffinity="0" group="2" type="mesh" mesh="mesh_3" />
+            <geom pos="0.03925 0.0117778013406 0.0210418465162" euler="-1.57079632679 -0.547743527568 -1.57079632679" name="fl_hip_pitch_collision_0" contype="1" conaffinity="1" group="3" type="box" size="0.00928281603635 0.00450053011546 0.00185" />
+            <geom pos="0.002125 0 0" euler="1.57079632679 0 3.14159265359" name="fl_hip_pitch_collision_1" contype="1" conaffinity="1" group="3" type="box" size="0.042475 0.0286 0.0286" />
+            <geom pos="0.0697999999523 8.90531801888e-06 -1.17642612691e-05" euler="1.57079632679 -0.523598775598 1.57079632679" name="fl_hip_pitch_collision_2" contype="1" conaffinity="1" group="3" type="cylinder" size="0.0286147350009 0.0258000000477" />
+            <body name="fl_thigh_roll" pos="0.0401 0 0" euler="0 0 0">
+              <joint name="fl_thigh_roll_joint" type="hinge" axis="1 0 0" limited="true" range="-0.349065850399 1.57079632679" armature="0.001" frictionloss="0" damping="0" />
+              <inertial pos="-0.0378558916389 0.0286875229543 -0.119405356855" mass="0.41571" fullinertia="0.00104262566589 0.00101484717196 0.000238929544035 2.20433735986e-05 -0.000104073689809 0.000184593999774" />
+              <geom pos="0 0 0" euler="0 0 0" name="fl_thigh_roll_visual_0" contype="0" conaffinity="0" group="2" type="mesh" mesh="mesh_4" />
+              <geom pos="-0.04 0.00625000000001 -0.0836957807541" euler="1.57079632679 0 0" name="fl_thigh_roll_collision_0" contype="1" conaffinity="1" group="3" type="box" size="0.03009583244325 0.086295780754 0.00385" />
+              <geom pos="-0.0255 -3.20529937212e-06 -0.000500802040126" euler="0 0 0" name="fl_thigh_roll_collision_1" contype="1" conaffinity="1" group="3" type="box" size="0.0296 0.0195967947006 0.0200991979599" />
+              <geom pos="-0.0399942645099 0.0352999999523 -0.140013594362" euler="1.57079632679 0.523598775598 -3.14159265359" name="fl_thigh_roll_collision_2" contype="1" conaffinity="1" group="3" type="cylinder" size="0.0286147350009 0.0258000000477" />
+              <body name="fl_calf" pos="-0.04 0.005 -0.14" euler="0 0 0">
+                <joint name="fl_calf_joint" type="hinge" axis="0 1 0" limited="true" range="-2.35619449019 2.35619449019" armature="0.001" frictionloss="0" damping="0" />
+                <inertial pos="0 -0.00320029831118 -0.0556295964043" mass="0.0811" fullinertia="0.00018131666189 0.000187655539098 7.56490274605e-06 0 0 -3.15674633901e-06" />
+                <geom pos="0 0 0" euler="0 0 0" name="fl_calf_visual_0" contype="0" conaffinity="0" group="2" type="mesh" mesh="mesh_5" />
+                <geom pos="0 -0.00139999999999 -0.0615462064743" euler="-1.57079632679 0 -3.14159265359" name="fl_calf_collision_0" contype="1" conaffinity="1" group="3" type="box" size="0.017592855072 0.0790537935255 0.0061" />
+                <body name="fl_foot" pos="0.00149316689657 -0.0039 -0.174906570483" euler="0 0 0">
+                  <inertial pos="-0.00131592438401 8.78659922599e-10 0.0223767374377" mass="0.0510229006074" fullinertia="1.11252860712e-05 1.34956323948e-05 1.16905825578e-05 0 -1.55899437882e-08 0" />
+                  <geom pos="0 0 0" euler="0 0 0" name="fl_foot_visual_0" contype="0" conaffinity="0" group="2" type="mesh" mesh="mesh_6" />
+                  <geom pos="0 0 0" euler="0 0 0" name="fl_foot_collision_0" contype="1" conaffinity="1" group="3" type="mesh" mesh="mesh_6" />
+                  <site name="fl" size="0.005" group="5" />
+                </body>
+              </body>
+            </body>
+          </body>
+          <body name="fr_hip_pitch" pos="0.0638764951289 -0.052 0.0528999959968" euler="0 0 0">
+            <joint name="fr_hip_pitch_joint" type="hinge" axis="0 1 0" limited="true" range="-1.0471975512 0.785398163397" armature="0.0042" frictionloss="0" damping="0" />
+            <inertial pos="0.0613011230307 -0.00412062326396 5.94106841749e-05" mass="0.367725973399" fullinertia="0.00014815932369 0.000344470248647 0.000336193905498 2.0143207032e-05 4.84752345264e-07 2.70998711494e-07" />
+            <geom pos="0 0 0" euler="0 0 0" name="fr_hip_pitch_visual_0" contype="0" conaffinity="0" group="2" type="mesh" mesh="mesh_7" />
+            <geom pos="0.03925 -0.0167778013406 0.0210418465162" euler="-1.57079632679 0.547743527568 -1.57079632679" name="fr_hip_pitch_collision_0" contype="1" conaffinity="1" group="3" type="box" size="0.00928281603635 0.00450053011546 0.00185" />
+            <geom pos="0.0697999999523 -0.00499515606667 1.39369595264e-05" euler="-1.57079632679 -0.458854678311 -1.57079632679" name="fr_hip_pitch_collision_1" contype="1" conaffinity="1" group="3" type="cylinder" size="0.0286147350009 0.0258000000477" />
+            <geom pos="0.00212500000001 -0.00500000000001 0" euler="0 0 0" name="fr_hip_pitch_collision_2" contype="1" conaffinity="1" group="3" type="box" size="0.042475 0.0286 0.0286" />
+            <body name="fr_thigh_roll" pos="0 -0.00500000000001 0" euler="0 0 0">
+              <joint name="fr_thigh_roll_joint" type="hinge" axis="1 0 0" limited="true" range="-1.57079632679 0.349065850399" armature="0.001" frictionloss="0" damping="0" />
+              <inertial pos="0.00224367811909 -0.0286892755506 -0.119417985167" mass="0.41566" fullinertia="0.001042067357 0.00101427694339 0.000238895344592 -2.20368566042e-05 -0.000104039852106 -0.000184517684348" />
+              <geom pos="0.0401 0 0" euler="0 0 0" name="fr_thigh_roll_visual_0" contype="0" conaffinity="0" group="2" type="mesh" mesh="mesh_8" />
+              <geom pos="8.94274802434e-05 -0.0352999999523 -0.140010291956" euler="1.57079632679 0.923199309334 0" name="fr_thigh_roll_collision_0" contype="1" conaffinity="1" group="3" type="cylinder" size="0.0286147350009 0.0258000000477" />
+              <geom pos="0.000100000000011 -0.00625 -0.0836957807541" euler="1.57079632679 0 -3.14159265359" name="fr_thigh_roll_collision_1" contype="1" conaffinity="1" group="3" type="box" size="0.03009583244325 0.086295780754 0.00385" />
+              <geom pos="0.0146 3.20529938058e-06 -0.000500801086455" euler="-1.57079632679 0 1.57079632679" name="fr_thigh_roll_collision_2" contype="1" conaffinity="1" group="3" type="box" size="0.0195967947006 0.02009919891355 0.0296" />
+              <body name="fr_calf" pos="0.000100000000689 -0.00499999999979 -0.14" euler="0 0 0">
+                <joint name="fr_calf_joint" type="hinge" axis="0 1 0" limited="true" range="-2.35619449019 2.35619449019" armature="0.001" frictionloss="0" damping="0" />
+                <inertial pos="0 0.00320029831117 -0.0556295964043" mass="0.0811" fullinertia="0.00018131666189 0.000187655539098 7.56490274605e-06 0 0 3.15674633901e-06" />
+                <geom pos="0 0 0" euler="0 0 0" name="fr_calf_visual_0" contype="0" conaffinity="0" group="2" type="mesh" mesh="mesh_9" />
+                <geom pos="0 0.00139999999979 -0.0615462064743" euler="-1.57079632679 0 0" name="fr_calf_collision_0" contype="1" conaffinity="1" group="3" type="box" size="0.017592855072 0.0790537935255 0.0061" />
+                <body name="fr_foot" pos="0.00149316689745 0.00389999999998 -0.174906570483" euler="0 0 0">
+                  <inertial pos="-0.00131592438401 8.78556782578e-10 0.0223767374377" mass="0.0510229006074" fullinertia="1.11252860712e-05 1.34956323948e-05 1.16905825578e-05 0 -1.55899437882e-08 0" />
+                  <geom pos="0 0 0" euler="0 0 0" name="fr_foot_visual_0" contype="0" conaffinity="0" group="2" type="mesh" mesh="mesh_10" />
+                  <geom pos="0 0 0" euler="0 0 0" name="fr_foot_collision_0" contype="1" conaffinity="1" group="3" type="mesh" mesh="mesh_10" />
+                  <site name="fr" size="0.005" group="5" />
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="imu_link" pos="0.0495882475644 -0.00299824756442 0.010295190814" euler="0 0 0">
+        <inertial pos="0 0 -0.0015" mass="0.00804585623733" fullinertia="2.34686253431e-06 8.09848373487e-07 3.14464212344e-06 0 0 0" />
+        <geom pos="0 0 0" euler="0 0 0" name="imu_link_visual_0" contype="0" conaffinity="0" group="2" type="mesh" mesh="mesh_11" />
+        <geom pos="-5.34218804176e-10 0 -0.00149999885291" euler="1.57079632679 0 1.57079632679" name="imu_link_collision_0" contype="1" conaffinity="1" group="3" type="box" size="0.0301 0.0016 0.01760000053645" />
+        <site name="imu" size="0.005" />
+      </body>
+      <body name="rl_hip_pitch" pos="-0.0752882475644 0.0489982475644 0.02295" euler="0 0 0">
+        <joint name="rl_hip_pitch_joint" type="hinge" axis="0 1 0" limited="true" range="-0.785398163397 1.0471975512" armature="0.0042" frictionloss="0" damping="0" />
+        <inertial pos="-0.0613011230307 0.00412062326396 5.94106841749e-05" mass="0.367725973399" fullinertia="0.00014815932369 0.000344470248647 0.000336193905498 2.0143207032e-05 -4.84752345264e-07 -2.70998711494e-07" />
+        <geom pos="0 0 0" euler="0 0 0" name="rl_hip_pitch_visual_0" contype="0" conaffinity="0" group="2" type="mesh" mesh="mesh_12" />
+        <geom pos="-0.0697999999524 0.00499515606669 1.39369595263e-05" euler="-1.57079632679 -0.458854678311 1.57079632679" name="rl_hip_pitch_collision_0" contype="1" conaffinity="1" group="3" type="cylinder" size="0.0286147350009 0.0258000000477" />
+        <geom pos="-0.03925 0.0167778013406 0.0210418465162" euler="-1.57079632679 0.547743527568 1.57079632679" name="rl_hip_pitch_collision_1" contype="1" conaffinity="1" group="3" type="box" size="0.00928281603635 0.00450053011546 0.00185" />
+        <geom pos="-0.00212500000004 0.00500000000002 0" euler="0 0 0" name="rl_hip_pitch_collision_2" contype="1" conaffinity="1" group="3" type="box" size="0.042475 0.0286 0.0286" />
+        <body name="rl_thigh_roll" pos="0 0.00500000000002 0" euler="0 0 0">
+          <joint name="rl_thigh_roll_joint" type="hinge" axis="1 0 0" limited="true" range="-0.349065850399 1.57079632679" armature="0.001" frictionloss="0" damping="0" />
+          <inertial pos="-0.00224365763066 0.0286892755508 -0.119417961278" mass="0.41566" fullinertia="0.00104206694825 0.00101427657114 0.000238895381099 -2.20369164051e-05 0.0001040400061 0.00018451761462" />
+          <geom pos="-0.0401 0 0" euler="0 0 0" name="rl_thigh_roll_visual_0" contype="0" conaffinity="0" group="2" type="mesh" mesh="mesh_13" />
+          <geom pos="-0.000100000000036 0.00625 -0.0836957807541" euler="1.57079632679 0 0" name="rl_thigh_roll_collision_0" contype="1" conaffinity="1" group="3" type="box" size="0.03009583244325 0.086295780754 0.00385" />
+          <geom pos="-0.0146 -3.20529937387e-06 -0.00050080108645" euler="-1.57079632679 0 -1.57079632679" name="rl_thigh_roll_collision_1" contype="1" conaffinity="1" group="3" type="box" size="0.0195967947006 0.02009919891355 0.0296" />
+          <geom pos="-9.0746768567e-05 0.0352999999523 -0.140011492617" euler="1.57079632679 0.802225720833 3.14159265359" name="rl_thigh_roll_collision_2" contype="1" conaffinity="1" group="3" type="cylinder" size="0.0286147350009 0.0258000000477" />
+          <body name="rl_calf" pos="-9.99999999636e-05 0.00499999999998 -0.14" euler="0 0 0">
+            <joint name="rl_calf_joint" type="hinge" axis="0 1 0" limited="true" range="-2.35619449019 2.35619449019" armature="0.001" frictionloss="0" damping="0" />
+            <inertial pos="0 -0.00320029831118 -0.0556295964043" mass="0.0811" fullinertia="0.00018131666189 0.000187655539098 7.56490274605e-06 0 0 -3.15674633901e-06" />
+            <geom pos="0 0 0" euler="0 0 0" name="rl_calf_visual_0" contype="0" conaffinity="0" group="2" type="mesh" mesh="mesh_14" />
+            <geom pos="0 -0.00139999999998 -0.0615462064743" euler="-1.57079632679 0 3.14159265359" name="rl_calf_collision_0" contype="1" conaffinity="1" group="3" type="box" size="0.017592855072 0.0790537935255 0.0061" />
+            <body name="rl_foot" pos="-0.00149316689657 -0.0039 -0.174906570483" euler="0 0 0">
+              <inertial pos="0.00131592438401 -8.78659901782e-10 0.0223767374377" mass="0.0510229006074" fullinertia="1.11252860712e-05 1.34956323948e-05 1.16905825578e-05 0 1.55899437882e-08 0" />
+              <geom pos="0 0 0" euler="0 0 0" name="rl_foot_visual_0" contype="0" conaffinity="0" group="2" type="mesh" mesh="mesh_15" />
+              <geom pos="0 0 0" euler="0 0 0" name="rl_foot_collision_0" contype="1" conaffinity="1" group="3" type="mesh" mesh="mesh_15" />
+              <site name="rl" size="0.005" group="5" />
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="rr_hip_pitch" pos="-0.0752882475644 -0.0550017524356 0.02295" euler="0 0 0">
+        <joint name="rr_hip_pitch_joint" type="hinge" axis="0 1 0" limited="true" range="-0.785398163397 1.0471975512" armature="0.0042" frictionloss="0" damping="0" />
+        <inertial pos="-0.0613011230307 -0.0041203458226 5.99293001635e-05" mass="0.367725973399" fullinertia="0.000148159121471 0.000344470225885 0.00033619372604 -2.01422979905e-05 -4.83053090804e-07 2.71172528927e-07" />
+        <geom pos="0 0 0" euler="0 0 0" name="rr_hip_pitch_visual_0" contype="0" conaffinity="0" group="2" type="mesh" mesh="mesh_16" />
+        <geom pos="-0.00212500000004 -0.00499999999998 0" euler="1.57079632679 0 0" name="rr_hip_pitch_collision_0" contype="1" conaffinity="1" group="3" type="box" size="0.042475 0.0286 0.0286" />
+        <geom pos="-0.0697999999524 -0.005008905318 -1.17642612692e-05" euler="1.57079632679 -0.523598775598 -1.57079632679" name="rr_hip_pitch_collision_1" contype="1" conaffinity="1" group="3" type="cylinder" size="0.0286147350009 0.0258000000477" />
+        <geom pos="-0.03925 -0.0167778013406 0.0210418465162" euler="-1.57079632679 -0.547743527568 1.57079632679" name="rr_hip_pitch_collision_2" contype="1" conaffinity="1" group="3" type="box" size="0.00928281603635 0.00450053011546 0.00185" />
+        <body name="rr_thigh_roll" pos="0 -0.00499999999999 0" euler="0 0 0">
+          <joint name="rr_thigh_roll_joint" type="hinge" axis="1 0 0" limited="true" range="-1.57079632679 0.349065850399" armature="0.001" frictionloss="0" damping="0" />
+          <inertial pos="-0.00224410836106 -0.0286875229543 -0.119405356855" mass="0.41571" fullinertia="0.00104262566589 0.00101484717196 0.000238929544035 2.20433735986e-05 0.000104073689809 -0.000184593999774" />
+          <geom pos="-0.0401 0 0" euler="0 0 0" name="rr_thigh_roll_visual_0" contype="0" conaffinity="0" group="2" type="mesh" mesh="mesh_17" />
+          <geom pos="-0.00010573549012 -0.0352999999523 -0.140013594362" euler="1.57079632679 0.523598775598 0" name="rr_thigh_roll_collision_0" contype="1" conaffinity="1" group="3" type="cylinder" size="0.0286147350009 0.0258000000477" />
+          <geom pos="-0.0146 3.20529938071e-06 -0.000500802040125" euler="1.57079632679 0 1.57079632679" name="rr_thigh_roll_collision_1" contype="1" conaffinity="1" group="3" type="box" size="0.0195967947006 0.0200991979599 0.0296" />
+          <geom pos="-0.000100000000036 -0.00625 -0.0836957807541" euler="1.57079632679 0 -3.14159265359" name="rr_thigh_roll_collision_2" contype="1" conaffinity="1" group="3" type="box" size="0.03009583244325 0.086295780754 0.00385" />
+          <body name="rr_calf" pos="-9.99999999633e-05 -0.00500000000002 -0.14" euler="0 0 0">
+            <joint name="rr_calf_joint" type="hinge" axis="0 1 0" limited="true" range="-2.35619449019 2.35619449019" armature="0.001" frictionloss="0" damping="0" />
+            <inertial pos="0 0.00320029831118 -0.0556295964043" mass="0.0811" fullinertia="0.00018131666189 0.000187655539098 7.56490274605e-06 0 0 3.15674633901e-06" />
+            <geom pos="0 0 0" euler="0 0 0" name="rr_calf_visual_0" contype="0" conaffinity="0" group="2" type="mesh" mesh="mesh_18" />
+            <geom pos="0 0.00140000000002 -0.0615462064743" euler="-1.57079632679 0 0" name="rr_calf_collision_0" contype="1" conaffinity="1" group="3" type="box" size="0.017592855072 0.0790537935255 0.0061" />
+            <body name="rr_foot" pos="-0.00149316689657 0.0039 -0.174906570483" euler="0 0 0">
+              <inertial pos="0.00131592438401 -8.7865991566e-10 0.0223767374377" mass="0.0510229006074" fullinertia="1.11252860712e-05 1.34956323948e-05 1.16905825578e-05 0 1.55899437882e-08 0" />
+              <geom pos="0 0 0" euler="0 0 0" name="rr_foot_visual_0" contype="0" conaffinity="0" group="2" type="mesh" mesh="mesh_19" />
+              <geom pos="0 0 0" euler="0 0 0" name="rr_foot_collision_0" contype="1" conaffinity="1" group="3" type="mesh" mesh="mesh_19" />
+              <site name="rr" size="0.005" group="5" />
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <sensor>
+    <gyro name="imu_ang_vel" site="imu" />
+    <velocimeter name="imu_lin_vel" site="imu" />
+  <framequat name="orientation" objtype="site" objname="imu" /></sensor>
+<actuator><general name="waist_pitch_joint" joint="waist_pitch_joint" gainprm="22" biastype="affine" biasprm="0 -22 -1.8" forcelimited="true" forcerange="-14 14" /><general name="waist_yaw_joint" joint="waist_yaw_joint" gainprm="22" biastype="affine" biasprm="0 -22 -1.8" forcelimited="true" forcerange="-14 14" /><general name="fl_hip_pitch_joint" joint="fl_hip_pitch_joint" gainprm="26" biastype="affine" biasprm="0 -26 -1.6" forcelimited="true" forcerange="-17 17" /><general name="fl_thigh_roll_joint" joint="fl_thigh_roll_joint" gainprm="22" biastype="affine" biasprm="0 -22 -1.8" forcelimited="true" forcerange="-14 14" /><general name="fl_calf_joint" joint="fl_calf_joint" gainprm="22" biastype="affine" biasprm="0 -22 -1.8" forcelimited="true" forcerange="-14 14" /><general name="fr_hip_pitch_joint" joint="fr_hip_pitch_joint" gainprm="26" biastype="affine" biasprm="0 -26 -1.6" forcelimited="true" forcerange="-17 17" /><general name="fr_thigh_roll_joint" joint="fr_thigh_roll_joint" gainprm="22" biastype="affine" biasprm="0 -22 -1.8" forcelimited="true" forcerange="-14 14" /><general name="fr_calf_joint" joint="fr_calf_joint" gainprm="22" biastype="affine" biasprm="0 -22 -1.8" forcelimited="true" forcerange="-14 14" /><general name="rl_hip_pitch_joint" joint="rl_hip_pitch_joint" gainprm="26" biastype="affine" biasprm="0 -26 -1.6" forcelimited="true" forcerange="-17 17" /><general name="rl_thigh_roll_joint" joint="rl_thigh_roll_joint" gainprm="22" biastype="affine" biasprm="0 -22 -1.8" forcelimited="true" forcerange="-14 14" /><general name="rl_calf_joint" joint="rl_calf_joint" gainprm="22" biastype="affine" biasprm="0 -22 -1.8" forcelimited="true" forcerange="-14 14" /><general name="rr_hip_pitch_joint" joint="rr_hip_pitch_joint" gainprm="26" biastype="affine" biasprm="0 -26 -1.6" forcelimited="true" forcerange="-17 17" /><general name="rr_thigh_roll_joint" joint="rr_thigh_roll_joint" gainprm="22" biastype="affine" biasprm="0 -22 -1.8" forcelimited="true" forcerange="-14 14" /><general name="rr_calf_joint" joint="rr_calf_joint" gainprm="22" biastype="affine" biasprm="0 -22 -1.8" forcelimited="true" forcerange="-14 14" /></actuator></mujoco>

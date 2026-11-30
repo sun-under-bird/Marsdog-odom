@@ -1,0 +1,4 @@
+# Local simulation results and Python caches
+.runtime/
+.venv/
+__pycache__/

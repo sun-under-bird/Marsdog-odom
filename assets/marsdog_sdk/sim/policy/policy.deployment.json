@@ -1,0 +1,267 @@
+{
+  "schema_version": 5,
+  "phase_period_s": 0.6,
+  "phase_reset": "episode_length=0; waist envelope=0; clock continues while standing; phase observation masked when planar_command_norm+abs(yaw)<=command_threshold",
+  "upstream_commit": "1425b15f73bd4095f0df53709d7c389c3eb9e790",
+  "observation_terms": [
+    "base_ang_vel",
+    "projected_gravity",
+    "command",
+    "phase",
+    "joint_pos",
+    "joint_vel",
+    "actions",
+    "waist_state",
+    "roll_target_state",
+    "pitch_state"
+  ],
+  "term_dimensions": [
+    3,
+    3,
+    3,
+    2,
+    12,
+    12,
+    12,
+    3,
+    8,
+    2
+  ],
+  "history_length": 1,
+  "actor_input_dim": 60,
+  "history_layout": "term-major,oldest-to-newest,repeat-reset-frame",
+  "observation_units": [
+    "rad/s",
+    "unitless",
+    "m/s,m/s,rad/s",
+    "sin,cos",
+    "rad-relative-default",
+    "rad/s",
+    "raw-action",
+    "rad,rad/s,unitless",
+    "4*rad,4*rad/s",
+    "rad,rad/s"
+  ],
+  "joint_names": [
+    "fl_hip_pitch_joint",
+    "fl_thigh_roll_joint",
+    "fl_calf_joint",
+    "fr_hip_pitch_joint",
+    "fr_thigh_roll_joint",
+    "fr_calf_joint",
+    "rl_hip_pitch_joint",
+    "rl_thigh_roll_joint",
+    "rl_calf_joint",
+    "rr_hip_pitch_joint",
+    "rr_thigh_roll_joint",
+    "rr_calf_joint"
+  ],
+  "policy_dt": 0.02,
+  "physics_dt": 0.005,
+  "command_ranges": {
+    "vx": [
+      -0.3,
+      0.4
+    ],
+    "vy": [
+      0.0,
+      0.0
+    ],
+    "yaw": [
+      -0.6,
+      0.6
+    ]
+  },
+  "command_slew_rates": {
+    "vx": 0.4,
+    "yaw": 1.0
+  },
+  "raw_action_clip": null,
+  "normalization": "embedded_in_onnx",
+  "nominal_kp": [
+    36.0,
+    32.0,
+    32.0,
+    36.0,
+    32.0,
+    32.0,
+    36.0,
+    32.0,
+    32.0,
+    36.0,
+    32.0,
+    32.0
+  ],
+  "nominal_kd": [
+    1.6,
+    1.8,
+    1.8,
+    1.6,
+    1.8,
+    1.8,
+    1.6,
+    1.8,
+    1.8,
+    1.6,
+    1.8,
+    1.8
+  ],
+  "effort_limits": [
+    17.0,
+    14.0,
+    14.0,
+    17.0,
+    14.0,
+    14.0,
+    17.0,
+    14.0,
+    14.0,
+    17.0,
+    14.0,
+    14.0
+  ],
+  "action_scale": [
+    0.25,
+    0.25,
+    0.25,
+    0.25,
+    0.25,
+    0.25,
+    0.25,
+    0.25,
+    0.25,
+    0.25,
+    0.25,
+    0.25
+  ],
+  "held_joints": {},
+  "default_joint_pos": [
+    0.3895380198955536,
+    0.10000000149011612,
+    -0.7458436489105225,
+    0.3895380198955536,
+    -0.10000000149011612,
+    -0.7458436489105225,
+    0.5382265448570251,
+    0.10000000149011612,
+    -0.7025561332702637,
+    0.5382265448570251,
+    -0.10000000149011612,
+    -0.7025561332702637
+  ],
+  "action_target_limits": {
+    "(fl|fr)_hip_pitch_joint": [
+      -1.0271975512,
+      0.765398163397
+    ],
+    "(rl|rr)_hip_pitch_joint": [
+      -0.765398163397,
+      1.0271975512
+    ],
+    "(fl|rl)_thigh_roll_joint": [
+      -0.19,
+      1.45
+    ],
+    "(fr|rr)_thigh_roll_joint": [
+      -1.45,
+      0.19
+    ],
+    "(fl|fr|rl|rr)_calf_joint": [
+      -2.33619449019,
+      -0.1
+    ]
+  },
+  "execution_dr": false,
+  "foot_collision": {
+    "fl": {
+      "type": 2,
+      "local_position": [
+        -0.001665105,
+        2.167e-06,
+        0.019784993
+      ],
+      "sphere_radius": 0.022
+    },
+    "fr": {
+      "type": 2,
+      "local_position": [
+        -0.001665105,
+        2.167e-06,
+        0.019784993
+      ],
+      "sphere_radius": 0.022
+    },
+    "rl": {
+      "type": 2,
+      "local_position": [
+        0.001665105,
+        -2.167e-06,
+        0.019784993
+      ],
+      "sphere_radius": 0.022
+    },
+    "rr": {
+      "type": 2,
+      "local_position": [
+        0.001665105,
+        -2.167e-06,
+        0.019784993
+      ],
+      "sphere_radius": 0.022
+    }
+  },
+  "periodic_waist": {
+    "waist_amplitude_deg": 5.0,
+    "waist_phase_offset_deg": 0.0,
+    "waist_ramp_time_s": 0.3,
+    "joint_name": "waist_yaw_joint",
+    "kp": 42.0,
+    "kd": 2.0,
+    "target_clock": "start_of_policy_step",
+    "envelope": "linear ramp state [0,1], gain=s*s*(3-2*s)",
+    "formula": "radians(amplitude_deg)*gain*sin(2*pi*phase+radians(offset_deg))",
+    "foot_gait": {
+      "period": 0.6,
+      "offset": [
+        0.0,
+        0.5,
+        0.5,
+        0.0
+      ],
+      "threshold": 0.56,
+      "command_threshold": 0.1,
+      "command_name": "twist",
+      "sensor_name": "feet_ground_contact"
+    }
+  },
+  "requires_external_waist_controller": true,
+  "roll_target_acceleration": {
+    "algorithm": "discrete_braking_v1",
+    "joint_names": [
+      "fl_thigh_roll_joint",
+      "fr_thigh_roll_joint",
+      "rl_thigh_roll_joint",
+      "rr_thigh_roll_joint"
+    ],
+    "limit_deg_s2": 2000.0,
+    "rounding_headroom": 0.0001,
+    "reset": "default_target_zero_velocity",
+    "observation": "target_minus_default_rad_then_target_velocity_rad_s",
+    "scope": "continuous_policy_steps_excluding_reset_and_safety_overrides"
+  },
+  "requires_external_roll_target_limiter": true,
+  "periodic_waist_pitch": {
+    "joint_name": "waist_pitch_joint",
+    "mean_deg": 4.0,
+    "amplitude_deg": 3.0,
+    "phase_offset_deg": 0.0,
+    "cycles_per_stride": 2,
+    "kp": 36.0,
+    "kd": 2.0,
+    "target_clock": "start_of_policy_step",
+    "envelope": "shared_with_periodic_waist",
+    "reset": "zero_target_shared_envelope_zero",
+    "formula": "gain*(radians(mean_deg)+radians(amplitude_deg)*sin(4*pi*phase+radians(offset_deg)))"
+  },
+  "checkpoint_sha256": "4b4631dd95a3a282252fc7838e977b260db11418348e9dc134ea5c1f6ff675ee"
+}
