@@ -141,6 +141,7 @@ def make_world(args, motor_parameters, socket_path, policy_period, sample_period
     """Translate the measured URDF link and joint frames to SDF."""
     robot = ET.parse(args.urdf).getroot()
     joints_by_child = {joint.find("child").get("link"): joint for joint in robot.findall("joint")}
+    named_colors = {material.get("name"): material.find("color") for material in robot.findall("material")}
     root = ET.Element("sdf", version="1.8")
     world = element(root, "world", name=f"marsdog_{args.world}")
     element(world, "gravity", "0 0 -9.81")
@@ -208,6 +209,14 @@ def make_world(args, motor_parameters, socket_path, policy_period, sample_period
                         element(geometry, key, value)
                 if kind == "collision":
                     surface(shape, args.friction)
+                elif (source_material := source_shape.find("material")) is not None:
+                    color = source_material.find("color")
+                    if color is None:
+                        color = named_colors.get(source_material.get("name"))
+                    if color is not None and (rgba := color.get("rgba")):
+                        material = element(shape, "material")
+                        element(material, "ambient", rgba)
+                        element(material, "diffuse", rgba)
         if name == "base_link" and args.world == "house" and not args.gait_only:
             add_d435i_camera(link)
 
