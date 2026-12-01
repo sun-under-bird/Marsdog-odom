@@ -362,8 +362,6 @@ def run(args, actor, names, motor_parameters, policy_period, sample_period, comm
                 raise RuntimeError(f"Non-finite Gazebo state at {t:.3f} s")
             if z < 0.14 or -gravity[2] < 0.4:
                 raise RuntimeError(f"Marsdog fell at {t:.3f} s (base height {z:.3f} m, up_z {-gravity[2]:.3f})")
-            if odometry:
-                odometry.step(state)
             if state[17]:
                 positions, velocities = np.array(state[18:32]), np.array(state[32:46])
                 yaw = math.atan2(2 * (w*qz + qx*qy), 1 - 2 * (qy*qy + qz*qz))
@@ -375,6 +373,9 @@ def run(args, actor, names, motor_parameters, policy_period, sample_period, comm
                 writer.writerow([t, x, y, z, yaw, -gravity[2], requested[0], requested[2], *positions, *targets])
                 samples.append((t, x, y, z, yaw, -gravity[2]))
             conn.sendall(TARGET_FRAME.pack(*targets))
+            # Let Gazebo advance while CAPO handles the state already sampled.
+            if odometry:
+                odometry.step(state)
         if server.wait(timeout=10) != 0:
             raise RuntimeError("Gazebo server exited with an error. Inspect gazebo.log.")
         if args.viewer and viewer.poll() not in (None, 0):

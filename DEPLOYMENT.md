@@ -93,11 +93,13 @@ sudo apt install ignition-fortress libignition-physics5-dartsim libqt5svg5
 bash scripts/run_marsdog_gazebo.sh --scenario straight --duration 10 --viewer
 ```
 
-`--viewer` 在桌面会话中打开 Gazebo 窗口并按实时速度播放。去掉它可在 SSH 终端运行无窗口验证。默认预热 4 秒后执行指定场景。支持 `--scenario stand`、`--scenario straight --vx 0.25` 和 `--scenario turn --wz 0.3`。
+`--viewer` 在桌面会话中打开 Gazebo 窗口，目标实时因子为 1.0。去掉它可在 SSH 终端运行无窗口验证。默认预热 4 秒后执行指定场景。支持 `--scenario stand`、`--scenario straight --vx 0.25` 和 `--scenario turn --wz 0.3`。
 
 启动器将仓库实测 URDF 转成 SDF，保留关节轴向、惯量、碰撞形状与网格。Gazebo 以 0.5 ms 计算连杆动力学和接触，系统插件每个物理步施加限幅后的 PD 力矩。50 Hz 策略、策略输入顺序和两个腰轴目标生成沿用 SDK。输出在 `.runtime/marsdog_gazebo/`，包含 `summary.json`、50 Hz 的 `trajectory.csv` 和 Gazebo 日志。其中位置和航向来自仿真真值。
 
 Gazebo 在物理步完成后，以 500 Hz 同步采集 IMU、关节角度、角速度和施加在 14 轴上的限幅力矩。IMU 的比力由安装点的世界系速度差分、重力和姿态计算。CAPO 依据 IMU、支撑足运动学和力矩估计融合机身运动，并发布 `/SMX/Odom`、`/SMX/Odom_2D`、`odom → base_footprint` TF 和 `/SMX/ContactEstimate`。Gazebo 真值用于 `/sim/ground_truth` 与误差评估。每个场景额外保存 `inputs.csv`、`odometry.csv` 和 `comparison.png`，`summary.json` 内含匹配帧数和误差。需要单独验证步态时可加 `--gait-only`。
+
+启动器先把步态目标回送给 Gazebo，再将刚采集的状态交给 CAPO。这样物理步进与里程计处理可以重叠，CAPO 的 500 Hz 输入仍按时间戳逐帧匹配输出。
 
 在 `elephant` 的 Gazebo Fortress 6.18 上，以下结果只对齐了评测起点的平面位姿。500 Hz 输入均匹配到带同一时间戳的 2D、3D 里程计、TF 和接触估计，帧数含 4 秒预热。
 
@@ -165,7 +167,7 @@ ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1 \
 
 相机的 15 fps 按仿真时间计，实际接收速率随 Gazebo 的实时因子变化。相机话题使用 Reliable QoS 订阅。在 `elephant` 上，Gazebo OGRE2 使用 NVIDIA GeForce RTX 5070 Ti 渲染，DART 物理、ONNX 步态策略和 CAPO 里程计运行在 CPU 上。
 
-在 `elephant` 上，桌面和无窗口测试各收到 220 组同步图像和内参，每组均可按图像时间戳查询相机 TF。两次测试的有效深度最大值均为 3.00 m，按实际时间接收约 10.9 fps。
+在 `elephant` 上，无窗口直行与转弯测试的实时因子为 0.999，桌面和无窗口测试的图像实际接收均约 15.1 fps。两种模式分别验证了 371 和 220 组同步图像、内参及图像时间戳处的相机 TF，有效深度最大值均为 3.00 m。平地固定直行对照中，改变处理顺序前后的传感器、真值轨迹和 CAPO 里程计 CSV 逐字节一致。
 
 ```mermaid
 flowchart LR
