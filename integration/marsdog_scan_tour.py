@@ -5,8 +5,10 @@ import json
 import math
 import time
 
+import cv2
 from geometry_msgs.msg import Twist, TwistStamped
 from nav_msgs.msg import OccupancyGrid
+import numpy as np
 import rclpy
 from rclpy.action import ActionClient
 from rclpy.node import Node
@@ -18,6 +20,12 @@ from robot_local_motion.action import ExecuteLocalMotion
 from std_msgs.msg import Bool, String
 
 
+# Circumscribed radius of the 0.36 m front, 0.21 m half-width Nav2 footprint.
+MAP_WALL_CLEARANCE = 0.42
+MAX_LINEAR_SPEED = 0.32
+MAX_ANGULAR_SPEED = 0.55
+
+
 class ScanTour(Node):
     def __init__(self):
         super().__init__("marsdog_gazebo_scan_tour",
@@ -27,8 +35,9 @@ class ScanTour(Node):
         self.create_subscription(TwistStamped, "/robot_scan/command", self.forward, 1)
         self.map_ready = False
         self.depth_ready = False
-        self.create_subscription(OccupancyGrid, "/map", self.on_map,
-                                 QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        map_qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.clearance_map = self.create_publisher(OccupancyGrid, "/marsdog/scan_clearance_map", map_qos)
+        self.create_subscription(OccupancyGrid, "/map", self.on_map, map_qos)
         self.create_subscription(Bool, "/scan_explore/grid_map/depth_ready", self.on_depth, 1)
         self.velocity = None
         self.goal_handle = None
@@ -38,7 +47,19 @@ class ScanTour(Node):
         self.state = None
 
     def on_map(self, message):
-        self.map_ready = message.header.frame_id == "map" and bool(message.data)
+        if (message.header.frame_id != "map" or not message.data
+                or not math.isfinite(message.info.resolution) or message.info.resolution <= 0
+                or len(message.data) != message.info.width * message.info.height):
+            self.map_ready = False
+            return
+        cells = np.array(message.data, dtype=np.int8).reshape(message.info.height, message.info.width)
+        # SCAN's planner mode checks only the centerline in its global map.
+        # Supply occupied-cell clearance while retaining unknown cells as unknown.
+        wall_distances = cv2.distanceTransform((cells < 50).astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_5)
+        cells[(cells >= 0) & (wall_distances * message.info.resolution <= MAP_WALL_CLEARANCE)] = 100
+        message.data = cells.ravel().tolist()
+        self.clearance_map.publish(message)
+        self.map_ready = True
 
     def on_depth(self, message):
         self.depth_ready = message.data
@@ -58,8 +79,8 @@ class ScanTour(Node):
                 or not math.isfinite(linear) or not math.isfinite(angular)):
             return
         command = Twist()
-        command.linear.x = min(0.28, max(-0.28, linear))
-        command.angular.z = min(0.5, max(-0.5, angular))
+        command.linear.x = min(MAX_LINEAR_SPEED, max(-MAX_LINEAR_SPEED, linear))
+        command.angular.z = min(MAX_ANGULAR_SPEED, max(-MAX_ANGULAR_SPEED, angular))
         self.velocity.publish(command)
 
     def tick(self):
@@ -79,6 +100,7 @@ class ScanTour(Node):
     def ready(self):
         return (self.map_ready and self.depth_ready and self.client.server_is_ready()
                 and self.get_clock().now().nanoseconds >= 4_500_000_000
+                and self.clearance_map.get_subscription_count() > 0
                 and any(endpoint.node_name == "marsdog_gazebo_bridge"
                         for endpoint in self.get_subscriptions_info_by_topic("/cmd_vel")))
 
@@ -91,7 +113,7 @@ class ScanTour(Node):
             mode="explore", target_source="scan", target_id="tour",
             parameters_json=json.dumps({
                 "schema_version": 1, "timeout_sec": seconds + 12.0,
-                "max_linear_speed": 0.28, "max_angular_speed": 0.5,
+                "max_linear_speed": MAX_LINEAR_SPEED, "max_angular_speed": MAX_ANGULAR_SPEED,
             }),
         )
         pending = self.client.send_goal_async(request, feedback_callback=self.on_feedback)

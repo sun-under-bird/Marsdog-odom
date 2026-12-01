@@ -345,6 +345,8 @@ ros2 launch "$PWD/launch/marsdog_house_scan.launch.py" \
 
 在终端 C 使用相同的 Humble 和 SCAN 环境及 ROS 域，开始 30 秒探索。`Ctrl+C` 可提前结束。客户端提交 SCAN 的空间巡游任务，转发前后速度和偏航速度到 Gazebo 的 `/cmd_vel`。结束时会撤销任务，打印 SCAN 基于 CAPO 里程计确认的停车结果。准备切回 Nav2 时，先结束客户端和终端 B 的启动组，再按第 4.5 节启动定位导航。
 
+巡游客户端为 SCAN 单独发布带障碍余量的栅格。占用格向周围的已知自由区扩展 0.42 m，SCAN 的本地深度规划也使用扩大的足迹。跟踪朝向偏差超过 0.40 rad 时先转向，巡游续接下一个目标时尽量保留可行轨迹。线速度和角速度指令上限分别为 0.32 m/s 和 0.55 rad/s。
+
 ~~~bash
 cd ~/Marsdog-odom
 source /opt/ros/humble/setup.bash
@@ -354,4 +356,4 @@ export ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1
 python3 -B integration/marsdog_scan_tour.py --seconds 30
 ~~~
 
-在 `elephant` 上重新建图并导出 0.05 m/格的栅格，在线建图和重开数据库各完成一次约 0.9 m 的 Nav2 目标，地图平面终点误差分别为 6.9 cm 和 8.3 cm。同一数据库上的 30 秒 SCAN 巡游，Gazebo 真值累计行程为 3.94 m，结束时 SCAN 返回 `CANCELED` 和 `stop_confirmed=True`。巡游途中会等待新轨迹或有效深度。
+在 `elephant` 上重新建图并导出 0.05 m/格的栅格，在线建图和重开数据库各完成一次约 0.9 m 的 Nav2 目标，地图平面终点误差分别为 6.9 cm 和 8.3 cm。调整巡游避障余量后，用同一数据库进行 80 秒测试，真值累计行程 9.82 m，机身中心离墙最近约 0.43 m。按导航足迹和场景墙体估算，最小分离距离约为 0.09 m。测试前 30 仿真秒的平均行进速度约为 0.22 m/s，包含等待和转向。后段停在局部地图的未知边缘，任务结束时 SCAN 确认停稳。
