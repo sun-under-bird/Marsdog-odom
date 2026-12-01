@@ -40,7 +40,7 @@
      // This process belongs to one Goal. A live speed update cannot replace
      // its target, reset its deadline, grant a lease, or create motion authority.
      adjustment_ = add_on_set_parameters_callback([this](const std::vector<rclcpp::Parameter>& ps) {
-@@ -132,13 +145,67 @@
+@@ -132,13 +145,70 @@
    double estimateDesiredYaw(double t_cur, const Eigen::Vector3d &pos_des) const
    {
      const double t_look = std::min(traj_duration_, t_cur + time_forward_);
@@ -89,7 +89,10 @@
 +    // term allows for stride and tracking lag before braking takes effect.
 +    constexpr double kBrake = 0.75;
 +    constexpr double kResponse = 0.85;
-+    const double stopping_distance = kResponse * max_vx_ + max_vx_ * max_vx_ / (2.0 * kBrake);
++    // Leave room for grid quantization and drift while rotating on the spot.
++    constexpr double kBrakeReserve = 0.10;
++    const double stopping_distance =
++        kBrakeReserve + kResponse * max_vx_ + max_vx_ * max_vx_ / (2.0 * kBrake);
 +    for (double t = step; t <= stopping_distance + step; t += step)
 +    {
 +      const double i = std::floor((x + vx * t) / cell);
@@ -99,7 +102,7 @@
 +      const size_t index = static_cast<size_t>(j) * grid->info.width + static_cast<size_t>(i);
 +      if (index < grid->data.size() && grid->data[index] >= 50)
 +      {
-+        const double remaining = std::max(0.0, t - step);
++        const double remaining = std::max(0.0, t - step - kBrakeReserve);
 +        return kBrake * (std::sqrt(kResponse * kResponse + 2.0 * remaining / kBrake) - kResponse);
 +      }
 +    }
@@ -109,7 +112,7 @@
    void publishStop(double yaw_rate = 0.0)
    {
      geometry_msgs::msg::Twist cmd;
-@@ -210,6 +277,7 @@
+@@ -210,6 +280,7 @@
      {
        publishExecutionFrozen(receive_traj_ && (stale || depth_missing));
        publishStop();
@@ -117,7 +120,7 @@
        last_update_time_ = now();
        return;
      }
-@@ -272,16 +340,34 @@
+@@ -272,16 +343,34 @@
      Eigen::Vector3d pos_des = traj_[0].evaluateDeBoorT(t_eval);
      const double yaw_error = normalizeAngle(estimateDesiredYaw(t_eval, pos_des) - odom_yaw_);
      const double yaw_command = std::clamp(kp_yaw_ * yaw_error, -max_vyaw_, max_vyaw_);
@@ -154,7 +157,7 @@
      last_update_time_ = current_time;
      pos_des = traj_[0].evaluateDeBoorT(exec_time_);
      const Eigen::Vector3d vel_des = traj_[1].evaluateDeBoorT(exec_time_);
-@@ -295,8 +381,22 @@
+@@ -295,8 +384,22 @@
      command.linear.x = std::clamp(c * vel_world.x() + s * vel_world.y(), -max_vx_, max_vx_);
      command.linear.y = std::clamp(-s * vel_world.x() + c * vel_world.y(), -max_vy_, max_vy_);
      command.angular.z = yaw_command;
@@ -177,7 +180,7 @@
      cmd_vel_pub_->publish(command);
    }
 
-@@ -329,6 +429,12 @@
+@@ -329,6 +432,12 @@
    double time_forward_, heading_error_threshold_, kp_pos_, kp_yaw_;
    double max_vx_, max_vy_, max_vyaw_, finish_dist_;
    double speed_ceiling_;
