@@ -21,7 +21,8 @@ from marsdog_model import DEFAULT_SDK, estimator_geometry, load_sdk
 from marsdog_urdf import DEFAULT_URDF
 
 REPO = Path(__file__).resolve().parents[1]
-HOUSE_MODELS = REPO / "assets/turtlebot3_house/models"
+HOUSE_ASSETS = REPO / "assets/turtlebot3_house"
+HOUSE_MODELS = HOUSE_ASSETS / "models"
 # Mount the forward-facing camera ahead of the top of the CAD shell.
 CAMERA_OFFSET = (0.15, 0.0, 0.26)
 CAMERA_TOPICS = (
@@ -52,10 +53,33 @@ def surface(collision, coefficient):
     element(ode, "mu2", coefficient)
 
 
+def apply_texture(material, filename):
+    for channel in ("ambient", "diffuse"):
+        color = material.find(channel)
+        if color is None:
+            color = element(material, channel)
+        color.text = "1 1 1 1"
+    metal = element(element(material, "pbr"), "metal")
+    element(metal, "albedo_map", HOUSE_ASSETS / "textures" / filename)
+    element(metal, "metalness", 0)
+    element(metal, "roughness", 0.9)
+
+
 def add_house(world):
     model = ET.parse(HOUSE_MODELS / "turtlebot3_house/model.sdf").getroot().find("model")
     for house_pose in model.findall(".//pose[@frame='']"):
         del house_pose.attrib["frame"]
+    wall_textures = {
+        "Gazebo/Bricks": ("clay_brick.jpg", "sand_brick.jpg"),
+        "Gazebo/Wood": ("linen_wallpaper.jpg", "sage_wallpaper.jpg"),
+    }
+    for index, wall in enumerate(model.findall("link")):
+        for material in wall.findall("visual/material"):
+            choices = wall_textures.get(material.findtext("script/name"))
+            if choices:
+                material.remove(material.find("script"))
+                apply_texture(material, choices[index % len(choices)])
+
     # Fortress OGRE2 uses SDF colors and mesh materials instead of Classic scripts.
     colors = {
         "Gazebo/Bricks": "0.62 0.39 0.31 1",
@@ -145,6 +169,7 @@ def make_world(args, motor_parameters, socket_path, policy_period, sample_period
     surface(collision, 1.0)
 
     if args.world == "house":
+        apply_texture(element(visual, "material"), "oak_floor.jpg")
         add_house(world)
         if not args.gait_only:
             sensors = element(world, "plugin", name="ignition::gazebo::systems::Sensors",

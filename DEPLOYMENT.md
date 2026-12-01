@@ -133,7 +133,7 @@ ROS_DOMAIN_ID=178 ROS_LOCALHOST_ONLY=1 \
 
 ### 4.2 家庭场景与建图准备
 
-`--world house` 加载灵猫室内仿真使用的 TurtleBot3 House，沿用原房屋、家具和 `(-3.8, 3.6, 0)` 平面出生位姿。Gazebo Fortress 使用适配后的材质，模型和碰撞几何随仓库安装。[素材来源与许可证](assets/README.md)
+`--world house` 加载灵猫室内仿真使用的 TurtleBot3 House，沿用原房屋、家具和 `(-3.8, 3.6, 0)` 平面出生位姿。墙面使用两种砖纹和两种壁纸，地面使用带木纹与接缝的橡木贴图，为 D435i 提供视觉特征。模型、碰撞几何和纹理随仓库安装。[素材来源与许可证](assets/README.md)
 
 ```bash
 sudo apt install ros-humble-ros-gz-bridge
@@ -267,14 +267,14 @@ ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1 \
   bash scripts/run_marsdog_gazebo.sh --world house --scenario cmd_vel --duration 600 --viewer
 ```
 
-第二个终端启动建图、导航和 RViz。新建地图时指定新数据库路径。仅建图可省略 `use_nav2:=true`。无桌面运行时可省略 `use_rviz:=true`。
+第二个终端启动建图、导航和 RViz。切换到带纹理的场景后，指定一个新数据库，基于新外观重新采集地图。仅建图可省略 `use_nav2:=true`。无桌面运行时可省略 `use_rviz:=true`。
 
 ```bash
 cd ~/Marsdog-odom
 source /opt/ros/humble/setup.bash
 export ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1
 ros2 launch "$PWD/launch/marsdog_house_nav.launch.py" \
-  database_path:="$HOME/marsdog_maps/house.db" use_nav2:=true use_rviz:=true
+  database_path:="$HOME/marsdog_maps/house_textured.db" use_nav2:=true use_rviz:=true
 ```
 
 第三个终端用键盘低速建图。持续按住 `i` 前进，`,` 后退，`j` 左转，`l` 右转，`k` 停止。确认 RViz 中的地图覆盖预定路线后，退出键盘节点，再用 **2D Goal Pose** 向已观测的空地发送目标。
@@ -291,7 +291,7 @@ RTAB-Map 正常退出时保存数据库。需要导出二维栅格时，在建�
 ```bash
 source /opt/ros/humble/setup.bash
 ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1 \
-  ros2 run nav2_map_server map_saver_cli -f "$HOME/marsdog_maps/house" \
+  ros2 run nav2_map_server map_saver_cli -f "$HOME/marsdog_maps/house_textured" \
   --ros-args -p use_sim_time:=true -p map_subscribe_transient_local:=true
 ```
 
@@ -302,7 +302,9 @@ cd ~/Marsdog-odom
 source /opt/ros/humble/setup.bash
 export ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1
 ros2 launch "$PWD/launch/marsdog_house_nav.launch.py" \
-  database_path:="$HOME/marsdog_maps/house.db" localization:=true use_nav2:=true use_rviz:=true
+  database_path:="$HOME/marsdog_maps/house_textured.db" localization:=true use_nav2:=true use_rviz:=true
 ```
 
 在 `elephant` 上进行了局部室内测试。RTAB-Map 导出了 155×116、0.05 m/格的地图。在线建图与从默认出生点读取数据库后，Nav2 均完成了约 0.9 m 的带转向目标，地图坐标下的终点误差分别约为 8 cm 和 9 cm。局部地图测试中，部分低纹理视角的视觉回环因特征不足被拒绝。
+
+加入墙面和地面纹理后，在同一条原地旋转轨迹上对比两种材质。每轮抽取 29 组同步图像，有效深度区域内的 GFTT 角点数中位数从 48 上升到检测器设定的 600 点上限，RTAB-Map 的视觉回环从 0 次增加到 6 次。两轮的传感器、真值轨迹和 CAPO 里程计 CSV 逐字节一致。带纹理场景的 Nav2 短程导航复测成功，地图坐标下的终点误差约为 9 cm。
