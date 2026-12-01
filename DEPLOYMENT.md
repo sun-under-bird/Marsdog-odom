@@ -153,7 +153,7 @@ ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1 \
   ros2 topic pub -r 10 --times 30 /cmd_vel geometry_msgs/msg/Twist '{linear: {x: 0.20}}'
 ```
 
-前向相机使用 Gazebo 的通用 RGB-D 模型，位于 `base_link` 前方 0.15 m、上方 0.26 m。彩色图与深度图均为 640×480、15 fps，水平视场 100°，深度裁剪范围 0.1～8 m。三路 ROS 话题共用仿真采样时间戳和 `camera_optical_frame`。
+前向相机位于 `base_link` 前方 0.15 m、上方 0.26 m。Gazebo Fortress 按公开的 RealSense D435i VGA 彩色标定样例取约 612.4 像素的焦距和约 55° 的水平视场，用居中的针孔投影渲染彩色图和对齐深度图。两路图像均为 640×480、15 fps。D435i 在此分辨率的最近深度按数据表取 0.175 m，深度上限设为 3 m，超过 3 m 的像素发布为 `+Inf`。彩色图的渲染远裁剪面为 8 m。三路 ROS 话题共用仿真采样时间戳和 `camera_optical_frame`。[D435i VGA 彩色标定样例](https://github.com/realsenseai/librealsense/issues/4050#issuecomment-495111960) · [D400 系列数据表 §4.6](https://dev.realsenseai.com/docs/realsense-stereo-series-product-family-datasheet/)
 
 | ROS 2 话题 | 数据 |
 | --- | --- |
@@ -163,7 +163,9 @@ ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1 \
 
 家庭场景同时发布 `/clock`、`/SMX/Odom_2D` 和 `odom → base_footprint → base_link → camera_link → camera_optical_frame`。动态机身 TF 由同一时刻的 CAPO 2D、3D 里程计计算。Gazebo 真值供误差评估。后续建图参数见 [RGB-D 建图和 Nav2](#45-rgb-d-建图和-nav2)。
 
-相机的 15 fps 按仿真时间计，实际接收速率随 Gazebo 的实时因子变化。在 `elephant` 上以 Reliable QoS 订阅，桌面和无窗口测试分别收到 220 和 219 组同步的彩色图、深度图和内参，每组均可按采样时间查询 CAPO 的相机位姿。两次测试的实际接收速率分别为 10.7 和 12.5 fps。
+相机的 15 fps 按仿真时间计，实际接收速率随 Gazebo 的实时因子变化。相机话题使用 Reliable QoS 订阅。在 `elephant` 上，Gazebo OGRE2 使用 NVIDIA GeForce RTX 5070 Ti 渲染，DART 物理、ONNX 步态策略和 CAPO 里程计运行在 CPU 上。
+
+在 `elephant` 上，桌面和无窗口测试各收到 220 组同步图像和内参，每组均可按图像时间戳查询相机 TF。两次测试的有效深度最大值均为 3.00 m，按实际时间接收约 10.9 fps。
 
 ```mermaid
 flowchart LR

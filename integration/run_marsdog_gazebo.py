@@ -87,8 +87,11 @@ def add_house(world):
     world.append(model)
 
 
-def add_depth_camera(base):
-    sensor = element(base, "sensor", name="depth_camera", type="rgbd_camera")
+def add_d435i_camera(base):
+    width, height = 640, 480
+    # Use the D435i VGA color focal length with Fortress's centered RGB-D projection.
+    focal_length_px = 612.4053
+    sensor = element(base, "sensor", name="d435i", type="rgbd_camera")
     xyz = " ".join(map(str, CAMERA_OFFSET))
     element(sensor, "pose", f"{xyz} 0 0 0")
     element(sensor, "ignition_frame_id", "camera_optical_frame")
@@ -97,14 +100,17 @@ def add_depth_camera(base):
     element(sensor, "update_rate", 15)
     camera = element(sensor, "camera")
     element(camera, "optical_frame_id", "camera_optical_frame")
-    element(camera, "horizontal_fov", math.radians(100))
+    element(camera, "horizontal_fov", 2 * math.atan(width / (2 * focal_length_px)))
     image = element(camera, "image")
-    element(image, "width", 640)
-    element(image, "height", 480)
+    element(image, "width", width)
+    element(image, "height", height)
     element(image, "format", "R8G8B8")
     clip = element(camera, "clip")
     element(clip, "near", 0.1)
     element(clip, "far", 8)
+    depth_clip = element(element(camera, "depth_camera"), "clip")
+    element(depth_clip, "near", 0.175)
+    element(depth_clip, "far", 3)
 
 
 def make_world(args, motor_parameters, socket_path, policy_period, sample_period):
@@ -178,7 +184,7 @@ def make_world(args, motor_parameters, socket_path, policy_period, sample_period
                 if kind == "collision":
                     surface(shape, args.friction)
         if name == "base_link" and args.world == "house" and not args.gait_only:
-            add_depth_camera(link)
+            add_d435i_camera(link)
 
     for source in robot.findall("joint"):
         joint = element(model, "joint", name=source.get("name"), type=source.get("type"))
