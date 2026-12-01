@@ -3,6 +3,7 @@
 import argparse
 import json
 import math
+from pathlib import Path
 import time
 
 import cv2
@@ -22,8 +23,11 @@ from std_msgs.msg import Bool, String
 
 # Circumscribed radius of the 0.36 m front, 0.21 m half-width Nav2 footprint.
 MAP_WALL_CLEARANCE = 0.42
-MAX_LINEAR_SPEED = 0.32
-MAX_ANGULAR_SPEED = 0.55
+COMMAND_RANGES = json.loads(
+    (Path(__file__).resolve().parents[1] / "config/marsdog_house_velocity.json").read_text()
+)
+MIN_LINEAR_SPEED, MAX_LINEAR_SPEED = COMMAND_RANGES["vx"]
+MIN_ANGULAR_SPEED, MAX_ANGULAR_SPEED = COMMAND_RANGES["yaw"]
 
 
 class ScanTour(Node):
@@ -79,8 +83,8 @@ class ScanTour(Node):
                 or not math.isfinite(linear) or not math.isfinite(angular)):
             return
         command = Twist()
-        command.linear.x = min(MAX_LINEAR_SPEED, max(-MAX_LINEAR_SPEED, linear))
-        command.angular.z = min(MAX_ANGULAR_SPEED, max(-MAX_ANGULAR_SPEED, angular))
+        command.linear.x = min(MAX_LINEAR_SPEED, max(MIN_LINEAR_SPEED, linear))
+        command.angular.z = min(MAX_ANGULAR_SPEED, max(MIN_ANGULAR_SPEED, angular))
         self.velocity.publish(command)
 
     def tick(self):

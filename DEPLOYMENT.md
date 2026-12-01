@@ -118,7 +118,7 @@ source /opt/ros/humble/setup.bash
 ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1 ros2 topic echo --once /SMX/Odom_2D
 ```
 
-ROS 2 外部速度控制使用 `geometry_msgs/msg/Twist` 的 `linear.x` 和 `angular.z`。指令按 SDK 范围限幅，超过 0.5 秒未更新时指令回零。以下命令分别在两个终端运行，使用同一隔离域做仿真验证。
+ROS 2 外部速度控制使用 `geometry_msgs/msg/Twist` 的 `linear.x` 和 `angular.z`。平地场景按 SDK 范围限幅，超过 0.5 秒未更新时指令回零。以下命令分别在两个终端运行，使用同一隔离域做仿真验证。
 
 ```bash
 ROS_DOMAIN_ID=178 ROS_LOCALHOST_ONLY=1 \
@@ -140,7 +140,7 @@ sudo apt install ros-humble-ros-gz-bridge
 bash scripts/run_marsdog_gazebo.sh --world house --scenario cmd_vel --duration 600 --viewer
 ```
 
-在 SSH 无桌面会话中去掉 `--viewer`，Gazebo 仍使用 OGRE2 的无窗口渲染发布相机图像。`--duration` 是预热后的仿真时长，运行中会持续保存 500 Hz 的采样数据。默认预热 4 秒，随后接受 ROS `/cmd_vel`。在另一个终端确认相机和 TF 后，可发送一段低速指令。
+在 SSH 无桌面会话中去掉 `--viewer`，Gazebo 仍使用 OGRE2 的无窗口渲染发布相机图像。`--duration` 是预热后的仿真时长，运行中会持续保存 500 Hz 的采样数据。默认预热 4 秒，随后接受 ROS `/cmd_vel`。家庭场景从 `config/marsdog_house_velocity.json` 读取前后速度 −0.30～0.50 m/s 和角速度 ±0.80 rad/s 的指令范围。在另一个终端确认相机和 TF 后，可发送一段低速指令。
 
 ```bash
 source /opt/ros/humble/setup.bash
@@ -345,7 +345,7 @@ ros2 launch "$PWD/launch/marsdog_house_scan.launch.py" \
 
 在终端 C 使用相同的 Humble 和 SCAN 环境及 ROS 域，开始 30 秒探索。`Ctrl+C` 可提前结束。客户端提交 SCAN 的空间巡游任务，转发前后速度和偏航速度到 Gazebo 的 `/cmd_vel`。结束时会撤销任务，打印 SCAN 基于 CAPO 里程计确认的停车结果。准备切回 Nav2 时，先结束客户端和终端 B 的启动组，再按第 4.5 节启动定位导航。
 
-巡游客户端为 SCAN 单独发布带障碍余量的栅格。占用格向周围的已知自由区扩展 0.42 m，SCAN 的本地深度规划也使用扩大的足迹。跟踪朝向偏差超过 0.40 rad 时先转向，巡游续接下一个目标时尽量保留可行轨迹。线速度和角速度指令上限分别为 0.32 m/s 和 0.55 rad/s。
+巡游客户端为 SCAN 单独发布带障碍余量的栅格，占用格向周围的已知自由区扩展 0.42 m。局部深度规划使用双圆柱足迹，半径 0.23 m、偏移 0.13 m。跟踪朝向偏差超过 0.80 rad（约 46°）时先转向。前视时间为 1.15 s，接续下一个巡游目标时尽量保留可行轨迹。SCAN 和 Gazebo 家庭场景共用 `config/marsdog_house_velocity.json` 中的指令限幅。
 
 ~~~bash
 cd ~/Marsdog-odom
@@ -356,4 +356,6 @@ export ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1
 python3 -B integration/marsdog_scan_tour.py --seconds 30
 ~~~
 
-在 `elephant` 上重新建图并导出 0.05 m/格的栅格，在线建图和重开数据库各完成一次约 0.9 m 的 Nav2 目标，地图平面终点误差分别为 6.9 cm 和 8.3 cm。调整巡游避障余量后，用同一数据库进行 80 秒测试，真值累计行程 9.82 m，机身中心离墙最近约 0.43 m。按导航足迹和场景墙体估算，最小分离距离约为 0.09 m。测试前 30 仿真秒的平均行进速度约为 0.22 m/s，包含等待和转向。后段停在局部地图的未知边缘，任务结束时 SCAN 确认停稳。
+在 `elephant` 上重新建图并导出 0.05 m/格的栅格，在线建图和重开数据库各完成一次约 0.9 m 的 Nav2 目标，地图平面终点误差分别为 6.9 cm 和 8.3 cm。历史版本 `4e7041d` 以 0.32 m/s 和 0.55 rad/s 的指令上限进行了 80 秒巡游测试，真值累计行程 9.82 m，机身中心离墙最近约 0.43 m。按导航足迹和场景墙体估算，最小分离距离约为 0.09 m。测试前 30 仿真秒的平均行进速度约为 0.22 m/s，包含等待和转向。后段停在局部地图的未知边缘，任务结束时 SCAN 确认停稳。
+
+按当前配置复测时，Gazebo 收到的巡游指令峰值为 0.50 m/s 和 0.80 rad/s。27 秒巡游累计行程约 3.70 m，结束时确认停稳。按导航足迹和墙体估算，本次最小间隙约 0.01 m。

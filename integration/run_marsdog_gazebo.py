@@ -475,6 +475,9 @@ def main():
         parser.error("Check duration, warmup, SDK command limits, physics step and friction")
     args.sdk, args.urdf, args.plugin = args.sdk.resolve(), args.urdf.resolve(), args.plugin.resolve()
     sdk, config, model, names, actuators, _, _ = load_sdk(args.sdk, args.urdf)
+    if args.world == "house" and args.scenario == "cmd_vel":
+        limits = json.loads((REPO / "config/marsdog_house_velocity.json").read_text())
+        config["command_ranges"].update(limits)
     policy_period = config["policy_dt"]
     if (not math.isfinite(policy_period) or policy_period < args.physics_step or
             not math.isclose(round(policy_period / args.physics_step) * args.physics_step, policy_period)):
