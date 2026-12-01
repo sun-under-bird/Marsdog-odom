@@ -67,6 +67,8 @@ bash scripts/run_marsdog_gazebo.sh --scenario straight --duration 10 --viewer
 
 `--world house` 加载灵猫仿真使用的 TurtleBot3 House 房屋和家具。Marsdog 机身前上方挂载模拟的 D435i RGB-D 相机，提供同步的彩色图、裁剪到 3 m 的深度图、相机内参和光学坐标系 TF，可与 CAPO 里程计一起接入 RGB-D 建图。[家庭场景启动与建图接口](DEPLOYMENT.md#42-家庭场景与建图准备)
 
+家庭场景运行后，可用 `launch/marsdog_house_nav.launch.py` 启动 RTAB-Map 建图或视觉定位，并按需同时启动 Nav2 和 RViz。[RTAB-Map 和 Nav2 启动命令](DEPLOYMENT.md#45-rgb-d-建图和-nav2)
+
 ### 真机 DDS 接入
 
 目标板为 **RK3588**。在机器人端启动真实 LowState 发布程序，使用原生 DDS 话题 `rt/marsdog/lowstate_v1`、类型 `marsdog::LowStateV1`，默认 DDS 域为 `42`。在目标板的仓库根目录执行以下命令。脚本默认使用仓库内跨架构 SDK，将 `config` 指向已按机器人标定的 YAML。

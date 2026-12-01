@@ -254,47 +254,55 @@ Gazebo 适配器开始发布后，先确认 `/clock`、`/marsdog/imu`、`/marsdo
 | `base_footprint → base_link` | 家庭场景由 Gazebo ROS 适配器从同一时间戳的 CAPO 2D、3D 里程计计算，包含机身高度、横滚和俯仰。 |
 | `base_link → camera_link → camera_optical_frame` | 家庭场景由 Gazebo ROS 适配器发布固定相机外参。光学坐标系的 +X 向右、+Y 向下、+Z 向前。 |
 
-确认 `odom → camera_optical_frame` 在图像时间戳处可查询。后续用 RTAB-Map 建图时，从 CAPO TF 读取里程计，用同一时间戳的彩色图、深度图和内参建图。[RTAB-Map ROS 2](https://github.com/introlab/rtabmap_ros)
+启动文件沿用参考项目的建图、数据库定位和可选 Nav2 结构。RTAB-Map 从 CAPO TF 读取里程计，用同一时间戳的彩色图、深度图和内参建图，并发布 `/map`。Nav2 的局部体素层使用从 D435i 深度图投影的 `/marsdog/depth_points`，全局代价地图订阅栅格地图。Marsdog 的导航配置采用 NavFn 和 Regulated Pure Pursuit，足迹、线速度和角速度按仿真机身与步态配置。[参考启动文件](https://github.com/sun-under-bird/robot_ws/blob/ee500a1d6de57a652c3470869de1dd53b58fd7d2/slam_ws/src/robot_slam_bringup/launch/nav.launch.py)
+
+首次安装依赖，然后在第一个终端启动仿真。
 
 ```bash
-sudo apt install ros-humble-rtabmap-ros
+sudo apt install --no-install-recommends ros-humble-rtabmap-slam \
+  ros-humble-nav2-bringup ros-humble-rviz2 ros-humble-teleop-twist-keyboard
+
+cd ~/Marsdog-odom
+ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1 \
+  bash scripts/run_marsdog_gazebo.sh --world house --scenario cmd_vel --duration 600 --viewer
+```
+
+第二个终端启动建图、导航和 RViz。新建地图时指定新数据库路径。仅建图可省略 `use_nav2:=true`。无桌面运行时可省略 `use_rviz:=true`。
+
+```bash
+cd ~/Marsdog-odom
 source /opt/ros/humble/setup.bash
 export ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1
-ros2 launch rtabmap_launch rtabmap.launch.py use_sim_time:=true \
-  frame_id:=base_footprint odom_frame_id:=odom visual_odometry:=false \
-  rgb_topic:=/camera/image depth_topic:=/camera/depth_image \
-  camera_info_topic:=/camera/camera_info approx_sync:=false rtabmap_viz:=false \
-  qos_image:=1 qos_camera_info:=1
+ros2 launch "$PWD/launch/marsdog_house_nav.launch.py" \
+  database_path:="$HOME/marsdog_maps/house.db" use_nav2:=true use_rviz:=true
 ```
 
-联调 Nav2 时，从 Humble 自带配置复制一份参数文件。
+第三个终端用键盘低速建图。持续按住 `i` 前进，`,` 后退，`j` 左转，`l` 右转，`k` 停止。确认 RViz 中的地图覆盖预定路线后，退出键盘节点，再用 **2D Goal Pose** 向已观测的空地发送目标。
 
 ```bash
-sudo apt install ros-humble-navigation2 ros-humble-nav2-bringup
-mkdir -p "$HOME/marsdog_nav"
-cp "$(ros2 pkg prefix --share nav2_bringup)/params/nav2_params.yaml" \
-  "$HOME/marsdog_nav/nav2.yaml"
+source /opt/ros/humble/setup.bash
+export ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1
+ros2 run teleop_twist_keyboard teleop_twist_keyboard \
+  --ros-args -p speed:=0.20 -p turn:=0.30
 ```
 
-- Nav2 的 `bt_navigator`、`local_costmap`、`global_costmap`、`behavior_server` 中的 `robot_base_frame` 设为 `base_footprint`。把 `bt_navigator`、`controller_server` 和 `velocity_smoother` 的 `odom_topic` 设为 `/SMX/Odom_2D`。
-- 让体素层的障碍源订阅由深度图和相机内参生成的 `sensor_msgs/msg/PointCloud2`。地图与 `map → odom` 由 RGB-D SLAM 提供。已有地图可配合保存的 RTAB-Map 数据库做视觉定位。
-- 两张代价地图使用 Marsdog 实际占地轮廓 `footprint`，覆盖正常步态时机身和四足外缘。DWB 和速度平滑器的横向速度设为零，限制 `linear.x` 和 `angular.z` 在 SDK 策略范围内，分别为 −0.30～0.40 m/s 和 ±0.60 rad/s。步态控制器在同一个 `/cmd_vel` 接口上处理限幅及指令超时回零。
-
-建图、导航和 RViz 分别在不同终端启动。第一次可先手动控制机器人走一圈，确认地图与实际墙面重合、代价地图能看到障碍，再在 RViz 发导航目标。[Nav2 Bringup](https://docs.ros.org/en/humble/p/nav2_bringup/)
+RTAB-Map 正常退出时保存数据库。需要导出二维栅格时，在建图进程运行期间另开终端。数据库保存着视觉定位需要的特征和位姿图。
 
 ```bash
-ros2 launch nav2_bringup navigation_launch.py \
-  use_sim_time:=true params_file:="$HOME/marsdog_nav/nav2.yaml"
-
-ros2 run rviz2 rviz2 -d "$(ros2 pkg prefix --share nav2_bringup)/rviz/nav2_default_view.rviz" \
-  --ros-args -p use_sim_time:=true
+source /opt/ros/humble/setup.bash
+ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1 \
+  ros2 run nav2_map_server map_saver_cli -f "$HOME/marsdog_maps/house" \
+  --ros-args -p use_sim_time:=true -p map_subscribe_transient_local:=true
 ```
 
-保存二维栅格地图时，在同一个 ROS 域执行。
+重启同一家庭场景后，可用已有数据库启动定位和导航。定位从地图原点初始化，适合在默认出生点开始的地图。也可在 RViz 用 **2D Pose Estimate** 设置初始位姿。
 
 ```bash
-ros2 run nav2_map_server map_saver_cli -f "$HOME/marsdog_nav/indoor" \
-  --ros-args -p use_sim_time:=true
+cd ~/Marsdog-odom
+source /opt/ros/humble/setup.bash
+export ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1
+ros2 launch "$PWD/launch/marsdog_house_nav.launch.py" \
+  database_path:="$HOME/marsdog_maps/house.db" localization:=true use_nav2:=true use_rviz:=true
 ```
 
-验收顺序为静立与低速直行、原地转向、CAPO 与相机的时间戳和 TF、RGB-D 建图、最后执行一次含转弯和绕障的目标点导航。分别记录里程计漂移、到点误差与控制是否超时，Gazebo 真值用于评分。
+在 `elephant` 上进行了局部室内测试。RTAB-Map 导出了 155×116、0.05 m/格的地图。在线建图与从默认出生点读取数据库后，Nav2 均完成了约 0.9 m 的带转向目标，地图坐标下的终点误差分别约为 8 cm 和 9 cm。局部地图测试中，部分低纹理视角的视觉回环因特征不足被拒绝。
