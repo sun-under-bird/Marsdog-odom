@@ -308,3 +308,50 @@ ros2 launch "$PWD/launch/marsdog_house_nav.launch.py" \
 在 `elephant` 上进行了局部室内测试。RTAB-Map 导出了 155×116、0.05 m/格的地图。在线建图与从默认出生点读取数据库后，Nav2 均完成了约 0.9 m 的带转向目标，地图坐标下的终点误差分别约为 8 cm 和 9 cm。局部地图测试中，部分低纹理视角的视觉回环因特征不足被拒绝。
 
 加入墙面和地面纹理后，在同一条原地旋转轨迹上对比两种材质。每轮抽取 29 组同步图像，有效深度区域内的 GFTT 角点数中位数从 48 上升到检测器设定的 600 点上限，RTAB-Map 的视觉回环从 0 次增加到 6 次。两轮的传感器、真值轨迹和 CAPO 里程计 CSV 逐字节一致。带纹理场景的 Nav2 短程导航复测成功，地图坐标下的终点误差约为 9 cm。
+
+### 4.6 CPU 版 SCAN 空间探索
+
+此入口复用灵猫的 SCAN 巡游规划器和速度控制器。RTAB-Map 在 CPU 上处理 Gazebo 的 D435i RGB-D，SCAN 用同一份深度图和 CAPO 三维里程计 `/SMX/Odom` 生成局部轨迹。RTAB-Map 继续使用 CAPO TF，普通点到点导航沿用第 4.5 节的 Nav2。Gazebo 的图像渲染仍使用 OGRE2。
+
+在已安装第 4.1、4.5 节依赖的仿真主机上，准备灵猫 `orin/lingmao-runtime` 的独立 Git 克隆。本次测试的源码提交是 `0bbf1c263dc5a69a2bf793d9084aeeccd6c44a09`。从 Marsdog 项目根目录构建所需 ROS 包。
+
+~~~bash
+sudo apt install libeigen3-dev libpcl-dev libopencv-dev \
+  ros-humble-cv-bridge ros-humble-pcl-conversions python3-opencv
+bash scripts/setup_marsdog_scan.sh "$HOME/marsdog-life-system-orin"
+~~~
+
+安装脚本构建当前灵猫克隆 `HEAD` 对应的工作区，默认放在 `~/capo_scan_ws/<提交号>`。它在这份构建副本中让 SCAN 的原生速度控制器继承 `use_sim_time`，从而能接收 Gazebo 时钟下的里程计和轨迹。源码克隆用于确定输入版本。构建结束会打印 ROS 环境脚本路径。
+
+在终端 A 启动 Marsdog 家庭仿真。先按第 4.5 节建图并保存数据库，或直接使用已有的 CPU RGB-D 地图。停止 Nav2 和键盘节点后，用 SCAN 探索已观测的可通行区域。
+
+~~~bash
+cd ~/Marsdog-odom
+ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1 \
+  bash scripts/run_marsdog_gazebo.sh --world house --scenario cmd_vel --duration 600 --viewer
+~~~
+
+在终端 B 加载 SCAN 和 RTAB-Map 定位。将 `house_textured.db` 换成对应场景中通过 CPU RGB-D 建图得到的数据库。
+
+~~~bash
+cd ~/Marsdog-odom
+source /opt/ros/humble/setup.bash
+SCAN_REV="$(git -C "$HOME/marsdog-life-system-orin" rev-parse HEAD)"
+source "${CAPO_SCAN_WS:-$HOME/capo_scan_ws}/$SCAN_REV/install/local_setup.bash"
+export ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1
+ros2 launch "$PWD/launch/marsdog_house_scan.launch.py" \
+  database_path:="$HOME/marsdog_maps/house_textured.db" use_rviz:=true
+~~~
+
+在终端 C 使用相同的 Humble 和 SCAN 环境及 ROS 域，开始 30 秒探索。`Ctrl+C` 可提前结束。客户端提交 SCAN 的空间巡游任务，转发前后速度和偏航速度到 Gazebo 的 `/cmd_vel`。结束时会撤销任务，打印 SCAN 基于 CAPO 里程计确认的停车结果。准备切回 Nav2 时，先结束客户端和终端 B 的启动组，再按第 4.5 节启动定位导航。
+
+~~~bash
+cd ~/Marsdog-odom
+source /opt/ros/humble/setup.bash
+SCAN_REV="$(git -C "$HOME/marsdog-life-system-orin" rev-parse HEAD)"
+source "${CAPO_SCAN_WS:-$HOME/capo_scan_ws}/$SCAN_REV/install/local_setup.bash"
+export ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1
+python3 -B integration/marsdog_scan_tour.py --seconds 30
+~~~
+
+在 `elephant` 上重新建图并导出 0.05 m/格的栅格，在线建图和重开数据库各完成一次约 0.9 m 的 Nav2 目标，地图平面终点误差分别为 6.9 cm 和 8.3 cm。同一数据库上的 30 秒 SCAN 巡游，Gazebo 真值累计行程为 3.94 m，结束时 SCAN 返回 `CANCELED` 和 `stop_confirmed=True`。巡游途中会等待新轨迹或有效深度。
