@@ -153,7 +153,7 @@ ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1 \
   ros2 topic pub -r 10 --times 30 /cmd_vel geometry_msgs/msg/Twist '{linear: {x: 0.20}}'
 ```
 
-前向 RGB-D 相机在 `base_link` 前方 0.15 m、上方 0.26 m，沿用旧家庭场景的 320×240、10 Hz、水平视场 100°、深度裁剪范围 0.1～8 m。三路 ROS 话题共用仿真采样时间戳和 `camera_optical_frame`。
+前向相机使用 Gazebo 的通用 RGB-D 模型，位于 `base_link` 前方 0.15 m、上方 0.26 m。彩色图与深度图均为 640×480、15 fps，水平视场 100°，深度裁剪范围 0.1～8 m。三路 ROS 话题共用仿真采样时间戳和 `camera_optical_frame`。
 
 | ROS 2 话题 | 数据 |
 | --- | --- |
@@ -163,7 +163,7 @@ ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1 \
 
 家庭场景同时发布 `/clock`、`/SMX/Odom_2D` 和 `odom → base_footprint → base_link → camera_link → camera_optical_frame`。动态机身 TF 由同一时刻的 CAPO 2D、3D 里程计计算。Gazebo 真值供误差评估。后续建图参数见 [RGB-D 建图和 Nav2](#45-rgb-d-建图和-nav2)。
 
-在 `elephant` 上完成有窗口和无窗口的低速直行与转弯测试。两次各匹配到 7,500 帧 CAPO 数据和 145 组同一时间戳的彩色图、深度图、相机内参。每组图像都能按采样时间查询 `odom → camera_optical_frame`。
+相机的 15 fps 按仿真时间计，实际接收速率随 Gazebo 的实时因子变化。在 `elephant` 上以 Reliable QoS 订阅，桌面和无窗口测试分别收到 220 和 219 组同步的彩色图、深度图和内参，每组均可按采样时间查询 CAPO 的相机位姿。两次测试的实际接收速率分别为 10.7 和 12.5 fps。
 
 ```mermaid
 flowchart LR
@@ -259,7 +259,8 @@ export ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1
 ros2 launch rtabmap_launch rtabmap.launch.py use_sim_time:=true \
   frame_id:=base_footprint odom_frame_id:=odom visual_odometry:=false \
   rgb_topic:=/camera/image depth_topic:=/camera/depth_image \
-  camera_info_topic:=/camera/camera_info approx_sync:=false rtabmap_viz:=false
+  camera_info_topic:=/camera/camera_info approx_sync:=false rtabmap_viz:=false \
+  qos_image:=1 qos_camera_info:=1
 ```
 
 联调 Nav2 时，从 Humble 自带配置复制一份参数文件。
