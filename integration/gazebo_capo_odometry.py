@@ -26,7 +26,7 @@ def stamp_ns(stamp):
 
 
 class GazeboOdometry:
-    def __init__(self, node, names, estimator, output, warmup, sample_period, stack, lidar_offset=None):
+    def __init__(self, node, names, estimator, output, warmup, sample_period, stack, camera_offset=None):
         self.node = node
         self.names = names
         self.estimator = estimator
@@ -40,15 +40,22 @@ class GazeboOdometry:
         self.frame_stamp = 0
         self.messages = {}
         self.body_tf = None
-        if lidar_offset is not None:
+        if camera_offset is not None:
             self.body_tf = TransformBroadcaster(node)
-            self.lidar_tf = StaticTransformBroadcaster(node)
+            self.camera_tf = StaticTransformBroadcaster(node)
             mount = TransformStamped()
             mount.header.frame_id = "base_link"
-            mount.child_frame_id = "lidar_link"
-            mount.transform.translation.x, mount.transform.translation.y, mount.transform.translation.z = lidar_offset
+            mount.child_frame_id = "camera_link"
+            mount.transform.translation.x, mount.transform.translation.y, mount.transform.translation.z = camera_offset
             mount.transform.rotation.w = 1.0
-            self.lidar_tf.sendTransform(mount)
+
+            optical = TransformStamped()
+            optical.header.frame_id = "camera_link"
+            optical.child_frame_id = "camera_optical_frame"
+            # Gazebo looks along +X; the ROS optical frame has +Z forward and +Y down.
+            rotation = optical.transform.rotation
+            rotation.x, rotation.y, rotation.z, rotation.w = -0.5, 0.5, -0.5, 0.5
+            self.camera_tf.sendTransform([mount, optical])
         self.clock = node.create_publisher(Clock, "/clock", 10)
         self.imu = node.create_publisher(Imu, "/marsdog/imu", 10)
         self.joints = node.create_publisher(JointState, "/marsdog/joint_states", 10)

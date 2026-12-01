@@ -138,13 +138,14 @@ sudo apt install ros-humble-ros-gz-bridge
 bash scripts/run_marsdog_gazebo.sh --world house --scenario cmd_vel --duration 600 --viewer
 ```
 
-在 SSH 无桌面会话中去掉 `--viewer`，Gazebo 仍使用 OGRE2 的无窗口渲染发布激光。`--duration` 是预热后的仿真时长，运行中会持续保存 500 Hz 的采样数据。默认预热 4 秒，随后接受 ROS `/cmd_vel`。在另一个终端确认激光与 TF 后，可发送一段低速指令。
+在 SSH 无桌面会话中去掉 `--viewer`，Gazebo 仍使用 OGRE2 的无窗口渲染发布相机图像。`--duration` 是预热后的仿真时长，运行中会持续保存 500 Hz 的采样数据。默认预热 4 秒，随后接受 ROS `/cmd_vel`。在另一个终端确认相机和 TF 后，可发送一段低速指令。
 
 ```bash
 source /opt/ros/humble/setup.bash
 export ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1
-ros2 topic echo --once /scan --field header
-ros2 run tf2_ros tf2_echo odom lidar_link --ros-args -p use_sim_time:=true
+ros2 topic echo --once /camera/depth_image --field header
+ros2 topic echo --once /camera/camera_info
+ros2 run tf2_ros tf2_echo odom camera_optical_frame --ros-args -p use_sim_time:=true
 ```
 
 ```bash
@@ -152,22 +153,27 @@ ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1 \
   ros2 topic pub -r 10 --times 30 /cmd_vel geometry_msgs/msg/Twist '{linear: {x: 0.20}}'
 ```
 
-家庭场景发布 `/clock`、`/scan`（10 Hz、360 点、0.05～8 m）、`/SMX/Odom_2D` 和 `odom → base_footprint → base_link → lidar_link`。动态机身 TF 由同一时刻的 CAPO 2D、3D 里程计计算。模拟雷达在 `base_link` 前方 0.08 m、上方 0.26 m，安装旋转为零。SLAM Toolbox 使用带时间戳的激光和里程计 TF，发布 `map → odom`。Gazebo 真值供误差评估。后续启动建图或导航时安装所需组件，参数见[配置 TF 和 Nav2](#45-配置-tf-和-nav2)。
+前向 RGB-D 相机在 `base_link` 前方 0.15 m、上方 0.26 m，沿用旧家庭场景的 320×240、10 Hz、水平视场 100°、深度裁剪范围 0.1～8 m。三路 ROS 话题共用仿真采样时间戳和 `camera_optical_frame`。
 
-在 `elephant` 上以 0.20 m/s 指令直行，再以 0.28 rad/s 指令转弯。桌面启动和无窗口启动均匹配到全部 7,500 帧 CAPO 输出，两次各采集 145 帧用于验证的激光，每帧都能按其时间戳查询 `odom → lidar_link`。本次短程测试的平面里程计 RMSE 为 1.35～2.21 cm，终点误差为 2.23～3.56 cm。
+| ROS 2 话题 | 数据 |
+| --- | --- |
+| `/camera/image` | 彩色图，`sensor_msgs/msg/Image`，`rgb8` |
+| `/camera/depth_image` | 对齐到彩色图的深度图，`sensor_msgs/msg/Image`，`32FC1`，单位 m |
+| `/camera/camera_info` | 相机内参，`sensor_msgs/msg/CameraInfo` |
 
-```bash
-sudo apt install ros-humble-navigation2 ros-humble-nav2-bringup ros-humble-slam-toolbox
-```
+家庭场景同时发布 `/clock`、`/SMX/Odom_2D` 和 `odom → base_footprint → base_link → camera_link → camera_optical_frame`。动态机身 TF 由同一时刻的 CAPO 2D、3D 里程计计算。Gazebo 真值供误差评估。后续建图参数见 [RGB-D 建图和 Nav2](#45-rgb-d-建图和-nav2)。
+
+在 `elephant` 上完成有窗口和无窗口的低速直行与转弯测试。两次各匹配到 7,500 帧 CAPO 数据和 145 组同一时间戳的彩色图、深度图、相机内参。每组图像都能按采样时间查询 `odom → camera_optical_frame`。
 
 ```mermaid
 flowchart LR
     World["Gazebo 室内世界与 Marsdog"] --> Align["IMU 与 14 轴状态对齐"]
     Align --> CAPO["CAPO"]
-    CAPO -->|"里程计 / TF"| SLAM["SLAM Toolbox 或 AMCL"]
+    CAPO -->|"里程计 TF"| SLAM["RTAB-Map"]
     CAPO -->|"里程计 / TF"| Nav["Nav2"]
-    World -->|"/scan"| SLAM
-    World -->|"/scan"| Nav
+    World -->|"彩色图、深度图、相机内参"| SLAM
+    World -->|"深度图和内参"| Cloud["深度转点云"]
+    Cloud -->|"障碍点云"| Nav
     SLAM -->|"map / TF"| Nav
     Nav -->|"/cmd_vel"| Policy["Marsdog 步态控制器"]
     Policy -->|"14 轴驱动"| World
@@ -175,7 +181,7 @@ flowchart LR
 
 ### 4.3 外部 Gazebo 世界的传感器桥接
 
-本仓库启动器已发布 `/clock`、`/marsdog/imu` 和 `/marsdog/joint_states`，家庭场景也会自动桥接 `/scan`。独立运行其他 Gazebo 世界时，可用下面的 Fortress 桥接示例，并按 `ign topic -l` 的输出替换 `gz_topic_name`。[Humble ros_gz_bridge 的类型和配置](https://github.com/gazebosim/ros_gz/tree/humble/ros_gz_bridge)
+本仓库启动器已发布 `/clock`、`/marsdog/imu` 和 `/marsdog/joint_states`，家庭场景会自动桥接相机图像和内参。独立运行其他 Gazebo 世界时，可用下面的 Fortress 桥接示例，并按 `ign topic -l` 的输出替换 `gz_topic_name`。[Humble ros_gz_bridge 的类型和配置](https://github.com/gazebosim/ros_gz/tree/humble/ros_gz_bridge)
 
 ```yaml
 - ros_topic_name: /clock
@@ -183,10 +189,20 @@ flowchart LR
   ros_type_name: rosgraph_msgs/msg/Clock
   gz_type_name: ignition.msgs.Clock
   direction: GZ_TO_ROS
-- ros_topic_name: /scan
-  gz_topic_name: /scan
-  ros_type_name: sensor_msgs/msg/LaserScan
-  gz_type_name: ignition.msgs.LaserScan
+- ros_topic_name: /camera/image
+  gz_topic_name: /camera/image
+  ros_type_name: sensor_msgs/msg/Image
+  gz_type_name: ignition.msgs.Image
+  direction: GZ_TO_ROS
+- ros_topic_name: /camera/depth_image
+  gz_topic_name: /camera/depth_image
+  ros_type_name: sensor_msgs/msg/Image
+  gz_type_name: ignition.msgs.Image
+  direction: GZ_TO_ROS
+- ros_topic_name: /camera/camera_info
+  gz_topic_name: /camera/camera_info
+  ros_type_name: sensor_msgs/msg/CameraInfo
+  gz_type_name: ignition.msgs.CameraInfo
   direction: GZ_TO_ROS
 - ros_topic_name: /gazebo/imu_raw
   gz_topic_name: /imu
@@ -208,7 +224,6 @@ ros2 run ros_gz_bridge parameter_bridge --ros-args -p config_file:="$PWD/gazebo_
 | `/marsdog/imu` | `sensor_msgs/msg/Imu`。提供单位姿态四元数、机身轴向角速度和加速度计比力，单位分别为 rad/s、m/s²。机器人水平静止时，机身 z 轴读数应约为 +9.81 m/s²。按 Gazebo IMU 安装姿态转换；保留模型中的实际 IMU 位置供 CAPO 补偿。 |
 | `/marsdog/joint_states` | `sensor_msgs/msg/JointState`。每帧带齐 14 个与 YAML 对应的关节名和有限的 `position`、`velocity`、`effort`，单位分别为 rad、rad/s、N·m。需检查驱动或 Gazebo 发布器给出的力矩语义，使用执行器施加的关节力矩。 |
 | 两路估计输入 | `header.stamp` 必须是同一物理采样时刻、按仿真时间递增，默认同步开启。跨频率时按源时间对齐后发布，避免用消息到达时间代替采样时间。CAPO 的两路订阅要求 Reliable QoS。 |
-| `/scan` | `sensor_msgs/msg/LaserScan`。用仿真采样时间戳，`header.frame_id` 与机器人模型的雷达坐标系一致。 |
 
 先用一帧已知姿态和控制力矩检查惯例。Gazebo 的关节传递载荷、地面接触力，以及空或全零的 effort 数组均无法直接用于这条力矩估计链。仿真时间归零后重新启动估计器和导航节点，以重置时间戳和滤波状态。
 
@@ -224,39 +239,45 @@ ros2 run fusion_estimator fusion_estimator_node \
   --ros-args --params-file "$CAPO_GAZEBO_PARAMS" -p use_sim_time:=true
 ```
 
-Gazebo 适配器开始发布后，先确认 `/clock`、`/marsdog/imu`、`/marsdog/joint_states`、`/SMX/Odom_2D` 和 `/scan` 均可订阅。没有里程计时，优先用 `ros2 topic info -v` 核对 QoS，再检查两个输入的时间戳、姿态四元数和 14 轴 effort。
+Gazebo 适配器开始发布后，先确认 `/clock`、`/marsdog/imu`、`/marsdog/joint_states` 和 `/SMX/Odom_2D` 均可订阅。没有里程计时，优先用 `ros2 topic info -v` 核对 QoS，再检查两个输入的时间戳、姿态四元数和 14 轴 effort。
 
-### 4.5 配置 TF 和 Nav2
+### 4.5 RGB-D 建图和 Nav2
 
 | TF | 发布方 |
 | --- | --- |
-| `map → odom` | 建图时由 SLAM Toolbox 发布，加载已有地图时由 AMCL 发布。 |
+| `map → odom` | 由 RGB-D SLAM 发布。 |
 | `odom → base_footprint` | CAPO 的平面里程计发布。 |
 | `base_footprint → base_link` | 家庭场景由 Gazebo ROS 适配器从同一时间戳的 CAPO 2D、3D 里程计计算，包含机身高度、横滚和俯仰。 |
-| `base_link → lidar_link` | 家庭场景由 Gazebo ROS 适配器发布固定雷达外参。自定义模型可由 `robot_state_publisher` 发布对应的 URDF 变换。 |
+| `base_link → camera_link → camera_optical_frame` | 家庭场景由 Gazebo ROS 适配器发布固定相机外参。光学坐标系的 +X 向右、+Y 向下、+Z 向前。 |
 
-每段 TF 只配置一个发布方。Gazebo 真值可用独立话题记录，供导航轨迹对比。确认 `odom → 雷达坐标系` 在激光时间戳处可查询，再启动 SLAM。
-
-从 Humble 自带配置开始。在任一已加载 ROS 的终端执行以下命令，然后修改两份本地副本。
+确认 `odom → camera_optical_frame` 在图像时间戳处可查询。后续用 RTAB-Map 建图时，从 CAPO TF 读取里程计，用同一时间戳的彩色图、深度图和内参建图。[RTAB-Map ROS 2](https://github.com/introlab/rtabmap_ros)
 
 ```bash
+sudo apt install ros-humble-rtabmap-ros
+source /opt/ros/humble/setup.bash
+export ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1
+ros2 launch rtabmap_launch rtabmap.launch.py use_sim_time:=true \
+  frame_id:=base_footprint odom_frame_id:=odom visual_odometry:=false \
+  rgb_topic:=/camera/image depth_topic:=/camera/depth_image \
+  camera_info_topic:=/camera/camera_info approx_sync:=false rtabmap_viz:=false
+```
+
+联调 Nav2 时，从 Humble 自带配置复制一份参数文件。
+
+```bash
+sudo apt install ros-humble-navigation2 ros-humble-nav2-bringup
 mkdir -p "$HOME/marsdog_nav"
 cp "$(ros2 pkg prefix --share nav2_bringup)/params/nav2_params.yaml" \
   "$HOME/marsdog_nav/nav2.yaml"
-cp "$(ros2 pkg prefix --share slam_toolbox)/config/mapper_params_online_async.yaml" \
-  "$HOME/marsdog_nav/slam.yaml"
 ```
 
-- SLAM Toolbox 使用 `odom_frame: odom`、`map_frame: map`、`base_frame: base_footprint`、`scan_topic: /scan`，建图时用 `mode: mapping`。
-- Nav2 的 `bt_navigator`、`local_costmap`、`global_costmap`、`behavior_server` 中的 `robot_base_frame` 设为 `base_footprint`。把 `bt_navigator`、`controller_server` 和 `velocity_smoother` 的 `odom_topic` 设为 `/SMX/Odom_2D`。AMCL 的 `base_frame_id` 设为 `base_footprint`，激光源统一用 `/scan`。
+- Nav2 的 `bt_navigator`、`local_costmap`、`global_costmap`、`behavior_server` 中的 `robot_base_frame` 设为 `base_footprint`。把 `bt_navigator`、`controller_server` 和 `velocity_smoother` 的 `odom_topic` 设为 `/SMX/Odom_2D`。
+- 让体素层的障碍源订阅由深度图和相机内参生成的 `sensor_msgs/msg/PointCloud2`。地图与 `map → odom` 由 RGB-D SLAM 提供。已有地图可配合保存的 RTAB-Map 数据库做视觉定位。
 - 两张代价地图使用 Marsdog 实际占地轮廓 `footprint`，覆盖正常步态时机身和四足外缘。DWB 和速度平滑器的横向速度设为零，限制 `linear.x` 和 `angular.z` 在 SDK 策略范围内，分别为 −0.30～0.40 m/s 和 ±0.60 rad/s。步态控制器在同一个 `/cmd_vel` 接口上处理限幅及指令超时回零。
 
-建图、导航和 RViz 分别在不同终端启动。第一次可先手动控制机器人走一圈，确认地图与实际墙面重合、代价地图能看到障碍，再在 RViz 发导航目标。[SLAM Toolbox](https://docs.ros.org/en/humble/p/slam_toolbox/) · [Nav2 Bringup](https://docs.ros.org/en/humble/p/nav2_bringup/)
+建图、导航和 RViz 分别在不同终端启动。第一次可先手动控制机器人走一圈，确认地图与实际墙面重合、代价地图能看到障碍，再在 RViz 发导航目标。[Nav2 Bringup](https://docs.ros.org/en/humble/p/nav2_bringup/)
 
 ```bash
-ros2 launch slam_toolbox online_async_launch.py \
-  use_sim_time:=true slam_params_file:="$HOME/marsdog_nav/slam.yaml"
-
 ros2 launch nav2_bringup navigation_launch.py \
   use_sim_time:=true params_file:="$HOME/marsdog_nav/nav2.yaml"
 
@@ -264,14 +285,11 @@ ros2 run rviz2 rviz2 -d "$(ros2 pkg prefix --share nav2_bringup)/rviz/nav2_defau
   --ros-args -p use_sim_time:=true
 ```
 
-将地图保存后，通过 AMCL 复用。切换前结束建图和旧 Nav2 进程，启动新 launch 后在 RViz 使用 **2D Pose Estimate** 初始化，再用 **Nav2 Goal** 下发目标。
+保存二维栅格地图时，在同一个 ROS 域执行。
 
 ```bash
 ros2 run nav2_map_server map_saver_cli -f "$HOME/marsdog_nav/indoor" \
   --ros-args -p use_sim_time:=true
-ros2 launch nav2_bringup bringup_launch.py \
-  slam:=false use_sim_time:=true map:="$HOME/marsdog_nav/indoor.yaml" \
-  params_file:="$HOME/marsdog_nav/nav2.yaml"
 ```
 
-验收顺序为静立与低速直行、原地转向、CAPO 里程计时间戳与 TF、激光建图、最后执行一次含转弯和绕障的目标点导航。分别记录里程计漂移、到点误差与控制是否超时，Gazebo 真值用于评分。
+验收顺序为静立与低速直行、原地转向、CAPO 与相机的时间戳和 TF、RGB-D 建图、最后执行一次含转弯和绕障的目标点导航。分别记录里程计漂移、到点误差与控制是否超时，Gazebo 真值用于评分。

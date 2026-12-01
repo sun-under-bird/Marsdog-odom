@@ -22,8 +22,13 @@ from marsdog_urdf import DEFAULT_URDF
 
 REPO = Path(__file__).resolve().parents[1]
 HOUSE_MODELS = REPO / "assets/turtlebot3_house/models"
-# The CAD shell reaches 0.228 m above base_link. Keep the scan above it.
-LIDAR_OFFSET = (0.08, 0.0, 0.26)
+# Mount the forward-facing camera ahead of the top of the CAD shell.
+CAMERA_OFFSET = (0.15, 0.0, 0.26)
+CAMERA_TOPICS = (
+    ("/camera/image", "Image"),
+    ("/camera/depth_image", "Image"),
+    ("/camera/camera_info", "CameraInfo"),
+)
 STATE_FRAME = struct.Struct("=60d")
 TARGET_FRAME = struct.Struct("=14d")
 
@@ -82,22 +87,24 @@ def add_house(world):
     world.append(model)
 
 
-def add_lidar(base):
-    sensor = element(base, "sensor", name="lidar", type="gpu_lidar")
-    xyz = " ".join(map(str, LIDAR_OFFSET))
+def add_depth_camera(base):
+    sensor = element(base, "sensor", name="depth_camera", type="rgbd_camera")
+    xyz = " ".join(map(str, CAMERA_OFFSET))
     element(sensor, "pose", f"{xyz} 0 0 0")
-    element(sensor, "ignition_frame_id", "lidar_link")
-    element(sensor, "topic", "/scan")
+    element(sensor, "ignition_frame_id", "camera_optical_frame")
+    element(sensor, "topic", "/camera")
     element(sensor, "always_on", "true")
     element(sensor, "update_rate", 10)
-    lidar = element(sensor, "lidar")
-    horizontal = element(element(lidar, "scan"), "horizontal")
-    for key, value in (("samples", 360), ("resolution", 1),
-                       ("min_angle", -math.pi), ("max_angle", math.pi)):
-        element(horizontal, key, value)
-    ranges = element(lidar, "range")
-    for key, value in (("min", 0.05), ("max", 8), ("resolution", 0.01)):
-        element(ranges, key, value)
+    camera = element(sensor, "camera")
+    element(camera, "optical_frame_id", "camera_optical_frame")
+    element(camera, "horizontal_fov", math.radians(100))
+    image = element(camera, "image")
+    element(image, "width", 320)
+    element(image, "height", 240)
+    element(image, "format", "R8G8B8")
+    clip = element(camera, "clip")
+    element(clip, "near", 0.1)
+    element(clip, "far", 8)
 
 
 def make_world(args, motor_parameters, socket_path, policy_period, sample_period):
@@ -171,7 +178,7 @@ def make_world(args, motor_parameters, socket_path, policy_period, sample_period
                 if kind == "collision":
                     surface(shape, args.friction)
         if name == "base_link" and args.world == "house" and not args.gait_only:
-            add_lidar(link)
+            add_depth_camera(link)
 
     for source in robot.findall("joint"):
         joint = element(model, "joint", name=source.get("name"), type=source.get("type"))
@@ -272,28 +279,30 @@ def start_odometry(stack, node, args, names, geometry, sample_period):
     process = subprocess.Popen(["ros2", "run", "fusion_estimator", "fusion_estimator_node"],
                                env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     stack.callback(stop_process, process)
-    lidar_offset = LIDAR_OFFSET if args.world == "house" else None
+    camera_offset = CAMERA_OFFSET if args.world == "house" else None
     bridge = GazeboOdometry(node, names, process, args.output, args.warmup, sample_period, stack,
-                            lidar_offset=lidar_offset)
+                            camera_offset=camera_offset)
     bridge.wait_until_ready()
     return bridge
 
 
-def start_scan_bridge(stack, node, output, env):
+def start_camera_bridge(stack, node, output, env):
     import rclpy
 
-    log = stack.enter_context((output / "scan_bridge.log").open("w"))
+    log = stack.enter_context((output / "camera_bridge.log").open("w"))
+    bridges = [f"{topic}@sensor_msgs/msg/{kind}[ignition.msgs.{kind}"
+               for topic, kind in CAMERA_TOPICS]
     process = subprocess.Popen(["ros2", "run", "ros_gz_bridge", "parameter_bridge",
-                                "/scan@sensor_msgs/msg/LaserScan[ignition.msgs.LaserScan"],
+                                *bridges],
                                env={**env, "ROS_LOG_DIR": str(output / "ros_logs")},
                                stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     stack.callback(stop_process, process)
     deadline = time.monotonic() + 10
     while process.poll() is None and time.monotonic() < deadline:
-        if node.count_publishers("/scan"):
+        if all(node.count_publishers(topic) for topic, _ in CAMERA_TOPICS):
             return process
         rclpy.spin_once(node, timeout_sec=0.05)
-    raise RuntimeError("The ROS /scan bridge did not start. Inspect scan_bridge.log.")
+    raise RuntimeError("The ROS camera bridge did not start. Inspect camera_bridge.log.")
 
 
 def run(args, actor, names, motor_parameters, policy_period, sample_period, command_ranges, geometry):
@@ -315,9 +324,9 @@ def run(args, actor, names, motor_parameters, policy_period, sample_period, comm
         env = {**os.environ, "IGN_PARTITION": f"marsdog_{os.getpid()}"}
         iterations = math.ceil((args.warmup + args.duration + 2 * args.physics_step) / args.physics_step)
         server_command = ["ign", "gazebo", "-s", "-r", "-v", "3", "--iterations", str(iterations)]
-        scan_bridge = None
+        camera_bridge = None
         if args.world == "house" and odometry:
-            scan_bridge = start_scan_bridge(stack, node, args.output, env)
+            camera_bridge = start_camera_bridge(stack, node, args.output, env)
             if not args.viewer:
                 server_command.append("--headless-rendering")
         server = subprocess.Popen([*server_command, str(args.output / "world.sdf")],
@@ -364,8 +373,8 @@ def run(args, actor, names, motor_parameters, policy_period, sample_period, comm
             raise RuntimeError("Gazebo server exited with an error. Inspect gazebo.log.")
         if args.viewer and viewer.poll() not in (None, 0):
             raise RuntimeError("Gazebo viewer failed. Inspect viewer.log.")
-        if scan_bridge and scan_bridge.poll() is not None:
-            raise RuntimeError("The ROS /scan bridge exited. Inspect scan_bridge.log.")
+        if camera_bridge and camera_bridge.poll() is not None:
+            raise RuntimeError("The ROS camera bridge exited. Inspect camera_bridge.log.")
         odometry_results = odometry.results() if odometry else None
 
     if not samples or t < args.warmup + args.duration - sample_period - args.physics_step:
@@ -417,7 +426,7 @@ def main():
         try:
             get_package_prefix("ros_gz_bridge")
         except PackageNotFoundError:
-            parser.error("Install ros-humble-ros-gz-bridge to publish the house LiDAR scans")
+            parser.error("Install ros-humble-ros-gz-bridge to publish the house camera topics")
     numeric = (args.duration, args.warmup, args.vx, args.wz, args.physics_step, args.friction)
     if (not all(map(math.isfinite, numeric)) or args.duration < 0.1 or args.warmup < 0 or
             not 0.0001 <= args.physics_step <= 0.002 or args.friction <= 0 or
