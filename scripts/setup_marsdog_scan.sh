@@ -7,6 +7,7 @@ if [[ $# -ne 1 ]]; then
 fi
 
 source /opt/ros/humble/setup.bash
+scripts_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 scan_revision="$(git -C "$1" rev-parse HEAD)"
 scan_ws="${CAPO_SCAN_WS:-$HOME/capo_scan_ws}/$scan_revision"
 mkdir -p "$scan_ws/src"
@@ -18,6 +19,9 @@ git -C "$1" archive "$scan_revision" \
   robotics/ros2/src/robot_scan_motion \
   third_party/scan_planner/src/{bspline_opt,path_searching,plan_env,plan_manage,scan_planner_msgs,traj_utils} \
   | tar -xf - -C "$scan_ws/src"
+
+# Apply the Gazebo turn controller to the staged copy.
+patch --batch --forward --fuzz=0 -d "$scan_ws/src" -p1 < "$scripts_dir/patches/scan_gazebo_turns.patch"
 
 python3 - "$scan_ws/src/robotics/ros2/src/robot_scan_motion/robot_scan_motion/native_controller.py" <<'PY'
 from pathlib import Path

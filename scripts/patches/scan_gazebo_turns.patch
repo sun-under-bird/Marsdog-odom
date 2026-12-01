@@ -1,0 +1,192 @@
+--- a/third_party/scan_planner/src/plan_manage/src/closed_loop_controller.cpp
++++ b/third_party/scan_planner/src/plan_manage/src/closed_loop_controller.cpp
+@@ -9,12 +9,15 @@
+ #include <geometry_msgs/msg/twist.hpp>
+ #include <geometry_msgs/msg/pose_stamped.hpp>
+ #include <stdexcept>
++#include <nav_msgs/msg/occupancy_grid.hpp>
+ #include <nav_msgs/msg/odometry.hpp>
+ #include <rclcpp/rclcpp.hpp>
+ #include <scan_planner_msgs/msg/bspline.hpp>
+ #include <std_msgs/msg/bool.hpp>
+ #include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
+ #include <tf2/utils.hpp>
++#include <tf2_ros/buffer.h>
++#include <tf2_ros/transform_listener.h>
+
+ #include "bspline_opt/uniform_bspline.h"
+
+@@ -36,6 +39,7 @@
+       throw std::invalid_argument("Invalid owned speed range");
+     max_vy_ = declare_parameter<double>("max_vy", 0.35);
+     max_vyaw_ = std::min(declare_parameter<double>("max_vyaw", 1.0), kMaxVYawLimit);
++    smooth_turns_ = get_parameter("use_sim_time").as_bool() && max_vy_ == 0.0;
+     finish_dist_ = declare_parameter<double>("finish_dist", 0.15);
+     odom_timeout_ = declare_parameter<double>("odom_timeout", 0.0);
+     require_depth_ = declare_parameter<bool>("require_depth", false);
+@@ -74,6 +78,15 @@
+             target_received_ = true;
+           });
+     }
++    // TF subscriptions declare QoS parameters during construction.
++    if (smooth_turns_)
++    {
++      tf_buffer_ = std::make_unique<tf2_ros::Buffer>(get_clock());
++      tf_listener_ = std::make_unique<tf2_ros::TransformListener>(*tf_buffer_, this, false);
++      map_sub_ = create_subscription<nav_msgs::msg::OccupancyGrid>(
++          "/marsdog/scan_clearance_map", rclcpp::QoS(1).transient_local(),
++          [this](nav_msgs::msg::OccupancyGrid::ConstSharedPtr grid) { clearance_map_ = grid; });
++    }
+     // This process belongs to one Goal. A live speed update cannot replace
+     // its target, reset its deadline, grant a lease, or create motion authority.
+     adjustment_ = add_on_set_parameters_callback([this](const std::vector<rclcpp::Parameter>& ps) {
+@@ -132,13 +145,67 @@
+   double estimateDesiredYaw(double t_cur, const Eigen::Vector3d &pos_des) const
+   {
+     const double t_look = std::min(traj_duration_, t_cur + time_forward_);
+-    Eigen::Vector3d direction = traj_[0].evaluateDeBoorT(t_look) - pos_des;
++    const Eigen::Vector3d lookahead = traj_[0].evaluateDeBoorT(t_look);
++    Eigen::Vector3d direction = lookahead - pos_des;
++    if (smooth_turns_ && (lookahead - odom_pos_).head<2>().squaredNorm() > 1e-4)
++      direction = lookahead - odom_pos_;
+     if (direction.head<2>().squaredNorm() < 1e-4)
+       direction = traj_[1].evaluateDeBoorT(t_cur);
+     return direction.head<2>().squaredNorm() < 1e-4
+         ? odom_yaw_ : std::atan2(direction.y(), direction.x());
+   }
+
++  double wallSpeedLimit(double travel_yaw) const
++  {
++    const auto &grid = clearance_map_;
++    if (!grid || grid->header.frame_id.empty() ||
++        !std::isfinite(grid->info.resolution) || grid->info.resolution <= 0.0)
++      return max_vx_;
++    geometry_msgs::msg::Transform odom_to_map;
++    try
++    {
++      odom_to_map = tf_buffer_->lookupTransform(
++          grid->header.frame_id, planning_frame_, tf2::TimePointZero).transform;
++    }
++    catch (const tf2::TransformException &)
++    {
++      return max_vx_;
++    }
++
++    tf2::Transform transform;
++    tf2::fromMsg(odom_to_map, transform);
++    const auto centre = transform * tf2::Vector3(odom_pos_.x(), odom_pos_.y(), 0.0);
++    const auto &origin = grid->info.origin;
++    const double origin_yaw = tf2::getYaw(origin.orientation);
++    const double c = std::cos(origin_yaw), s = std::sin(origin_yaw);
++    const double dx = centre.x() - origin.position.x, dy = centre.y() - origin.position.y;
++    const double x = c * dx + s * dy, y = -s * dx + c * dy;
++    const double heading = travel_yaw + tf2::getYaw(odom_to_map.rotation) - origin_yaw;
++    const double vx = std::cos(heading), vy = std::sin(heading);
++    const double cell = grid->info.resolution;
++    const double step = cell * 0.5;
++
++    // Fit the forward motion inside the already-inflated map. The response
++    // term allows for stride and tracking lag before braking takes effect.
++    constexpr double kBrake = 0.75;
++    constexpr double kResponse = 0.85;
++    const double stopping_distance = kResponse * max_vx_ + max_vx_ * max_vx_ / (2.0 * kBrake);
++    for (double t = step; t <= stopping_distance + step; t += step)
++    {
++      const double i = std::floor((x + vx * t) / cell);
++      const double j = std::floor((y + vy * t) / cell);
++      if (!(0 <= i && i < grid->info.width && 0 <= j && j < grid->info.height))
++        break;
++      const size_t index = static_cast<size_t>(j) * grid->info.width + static_cast<size_t>(i);
++      if (index < grid->data.size() && grid->data[index] >= 50)
++      {
++        const double remaining = std::max(0.0, t - step);
++        return kBrake * (std::sqrt(kResponse * kResponse + 2.0 * remaining / kBrake) - kResponse);
++      }
++    }
++    return max_vx_;
++  }
++
+   void publishStop(double yaw_rate = 0.0)
+   {
+     geometry_msgs::msg::Twist cmd;
+@@ -210,6 +277,7 @@
+     {
+       publishExecutionFrozen(receive_traj_ && (stale || depth_missing));
+       publishStop();
++      forward_command_ = yaw_command_ = 0.0;
+       last_update_time_ = now();
+       return;
+     }
+@@ -272,16 +340,34 @@
+     Eigen::Vector3d pos_des = traj_[0].evaluateDeBoorT(t_eval);
+     const double yaw_error = normalizeAngle(estimateDesiredYaw(t_eval, pos_des) - odom_yaw_);
+     const double yaw_command = std::clamp(kp_yaw_ * yaw_error, -max_vyaw_, max_vyaw_);
++    double progress_scale = 1.0;
++    if (smooth_turns_)
++    {
++      constexpr double kSlowdownStartFraction = 0.18;
++      constexpr double kYawAcceleration = 3.5;
++      const double ratio = std::clamp((std::abs(yaw_error) / heading_error_threshold_ -
++                                      kSlowdownStartFraction) / (1.0 - kSlowdownStartFraction), 0.0, 1.0);
++      // Taper translation continuously before the turn-in-place threshold.
++      progress_scale = 1.0 - ratio * ratio * (3.0 - 2.0 * ratio);
++      const Eigen::Vector2d forward(std::cos(odom_yaw_), std::sin(odom_yaw_));
++      const Eigen::Vector2d velocity = traj_[1].evaluateDeBoorT(t_eval).head<2>() +
++                                      kp_pos_ * (pos_des - odom_pos_).head<2>();
++      const double travel_yaw = odom_yaw_ + (velocity.dot(forward) < 0.0 ? M_PI : 0.0);
++      progress_scale = std::min(progress_scale, wallSpeedLimit(travel_yaw) / max_vx_);
++      yaw_command_ += std::clamp(yaw_command - yaw_command_,
++                                 -kYawAcceleration * dt, kYawAcceleration * dt);
++    }
+     if (std::abs(yaw_error) > heading_error_threshold_)
+     {
+       publishExecutionFrozen(true);
+-      publishStop(yaw_command);
++      forward_command_ = 0.0;
++      publishStop(smooth_turns_ ? yaw_command_ : yaw_command);
+       last_update_time_ = current_time;
+       return;
+     }
+
+     publishExecutionFrozen(false);
+-    exec_time_ = std::min(traj_duration_, exec_time_ + dt);
++    exec_time_ = std::min(traj_duration_, exec_time_ + dt * progress_scale);
+     last_update_time_ = current_time;
+     pos_des = traj_[0].evaluateDeBoorT(exec_time_);
+     const Eigen::Vector3d vel_des = traj_[1].evaluateDeBoorT(exec_time_);
+@@ -295,8 +381,22 @@
+     command.linear.x = std::clamp(c * vel_world.x() + s * vel_world.y(), -max_vx_, max_vx_);
+     command.linear.y = std::clamp(-s * vel_world.x() + c * vel_world.y(), -max_vy_, max_vy_);
+     command.angular.z = yaw_command;
++    if (smooth_turns_)
++    {
++      const double target = command.linear.x * progress_scale;
++      constexpr double kForwardAcceleration = 0.8;
++      constexpr double kForwardDeceleration = 1.5;
++      const double rate = std::abs(target) < std::abs(forward_command_) ?
++                          kForwardDeceleration : kForwardAcceleration;
++      forward_command_ += std::clamp(target - forward_command_, -rate * dt, rate * dt);
++      command.linear.x = std::clamp(forward_command_, -max_vx_, max_vx_);
++      command.angular.z = yaw_command_;
++    }
+     if (exec_time_ >= traj_duration_ && pos_error.norm() < finish_dist_)
++    {
+       command = geometry_msgs::msg::Twist();
++      forward_command_ = yaw_command_ = 0.0;
++    }
+     cmd_vel_pub_->publish(command);
+   }
+
+@@ -329,6 +429,12 @@
+   double time_forward_, heading_error_threshold_, kp_pos_, kp_yaw_;
+   double max_vx_, max_vy_, max_vyaw_, finish_dist_;
+   double speed_ceiling_;
++  bool smooth_turns_;
++  std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
++  std::unique_ptr<tf2_ros::TransformListener> tf_listener_;
++  rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr map_sub_;
++  nav_msgs::msg::OccupancyGrid::ConstSharedPtr clearance_map_;
++  double forward_command_{0.0}, yaw_command_{0.0};
+   rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr adjustment_;
+ };
+ }  // namespace scan_planner

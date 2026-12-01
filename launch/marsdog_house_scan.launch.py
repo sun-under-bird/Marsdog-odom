@@ -83,6 +83,7 @@ def start_stack(_context):
                 "max_lateral_speed": 0.0,
                 "max_angular_speed": max_angular_speed,
                 "controller_time_forward": 1.15,
+                "controller_kp_yaw": 1.80,
                 "controller_heading_error_threshold": 0.80,
                 "footprint_radius": 0.42,
                 "route_span": 1.5,

@@ -321,7 +321,7 @@ sudo apt install libeigen3-dev libpcl-dev libopencv-dev \
 bash scripts/setup_marsdog_scan.sh "$HOME/marsdog-life-system-orin"
 ~~~
 
-安装脚本构建当前灵猫克隆 `HEAD` 对应的工作区，默认放在 `~/capo_scan_ws/<提交号>`。它在这份构建副本中让 SCAN 的原生速度控制器继承 `use_sim_time`，从而能接收 Gazebo 时钟下的里程计和轨迹。源码克隆用于确定输入版本。构建结束会打印 ROS 环境脚本路径。
+安装脚本构建当前灵猫克隆 `HEAD` 对应的工作区，默认放在 `~/capo_scan_ws/<提交号>`。它在构建副本中启用控制器的仿真时钟和 Marsdog 转弯控制。已有工作区更新后也需运行一次安装脚本，再重新启动 SCAN。构建结束会打印 ROS 环境脚本路径。
 
 在终端 A 启动 Marsdog 家庭仿真。先按第 4.5 节建图并保存数据库，或直接使用已有的 CPU RGB-D 地图。停止 Nav2 和键盘节点后，用 SCAN 探索已观测的可通行区域。
 
@@ -347,6 +347,8 @@ ros2 launch "$PWD/launch/marsdog_house_scan.launch.py" \
 
 巡游客户端为 SCAN 单独发布带障碍余量的栅格，占用格向周围的已知自由区扩展 0.42 m。局部深度规划使用双圆柱足迹，半径 0.23 m、偏移 0.13 m。跟踪朝向偏差超过 0.80 rad（约 46°）时先转向。前视时间为 1.15 s，接续下一个巡游目标时尽量保留可行轨迹。SCAN 和 Gazebo 家庭场景共用 `config/marsdog_house_velocity.json` 中的指令限幅。
 
+控制器从 CAPO 实测位姿瞄准轨迹前视点，随着朝向误差增大逐步降低线速度。前进方向接近膨胀边界时，按可用制动距离进一步收速，并保持偏航跟踪。正常跟踪时限制线速度和角速度的变化率。直线速度上限为 0.50 m/s，角速度上限为 0.80 rad/s。
+
 ~~~bash
 cd ~/Marsdog-odom
 source /opt/ros/humble/setup.bash
@@ -358,4 +360,4 @@ python3 -B integration/marsdog_scan_tour.py --seconds 30
 
 在 `elephant` 上重新建图并导出 0.05 m/格的栅格，在线建图和重开数据库各完成一次约 0.9 m 的 Nav2 目标，地图平面终点误差分别为 6.9 cm 和 8.3 cm。历史版本 `4e7041d` 以 0.32 m/s 和 0.55 rad/s 的指令上限进行了 80 秒巡游测试，真值累计行程 9.82 m，机身中心离墙最近约 0.43 m。按导航足迹和场景墙体估算，最小分离距离约为 0.09 m。测试前 30 仿真秒的平均行进速度约为 0.22 m/s，包含等待和转向。后段停在局部地图的未知边缘，任务结束时 SCAN 确认停稳。
 
-按当前配置复测时，Gazebo 收到的巡游指令峰值为 0.50 m/s 和 0.80 rad/s。27 秒巡游累计行程约 3.70 m，结束时确认停稳。按导航足迹和墙体估算，本次最小间隙约 0.01 m。
+在 `elephant` 上使用同一份 CPU RGB-D 地图复测转弯。旧控制器在 `Wall_101` 前停住，机身中心最近距墙约 0.30 m。新控制器三轮均完成转向后继续前进，机身中心最近距同一面墙约 0.44–0.51 m，指令仍达到 0.50 m/s 和 0.80 rad/s。长测后段遇到原图未知边缘时进入 `WAIT_TRAJECTORY`。
