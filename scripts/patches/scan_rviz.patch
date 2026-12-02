@@ -113,13 +113,25 @@
 +
      def send_route(self, route, *, normal_roam=False):
          msg = RosPath()
-@@ -1030,4 +1047,5 @@
+@@ -1030,6 +1047,8 @@
              lateral=0.
              spline=s.spline
 +        candidates = [] if mode == "explore" and self.candidate_pub.get_subscription_count() else None
          route=finished=blocked_details=None
          safe=False
-@@ -1047,5 +1065,6 @@
++        move_goal_free=False
+         footprint_free=False
+         curve_check_sec=route_select_sec=None
+@@ -1043,9 +1062,13 @@
+             check=(Traversal(None,None,0.,False) if mode=="follow" else self.traversal(*maps, use_global_map))
+             if active:
+-                if mode=="move" and not has_route:
+-                    route=[goal_xy] if check(position,goal_xy) else []
++                if mode=="move":
++                    # SCAN plans from the waypoint. Check the resulting curve below.
++                    move_goal_free=check(goal_xy,goal_xy)
++                    if not has_route or not move_goal_free:
++                        route=[goal_xy] if move_goal_free else []
                  elif (mode=="explore" and not normal_roam and
                        not (interest and interest["state"]=="APPROACHING") and now>=route_after):
 -                    route=tour.update(position,pose.yaw,now,self.exploration_targets(check,maps[1]))
@@ -127,17 +139,24 @@
 +                                      candidates=candidates)
                  elif mode=="follow":
                      route,finished=following.update(position,target,target_at,now)
-@@ -1100,5 +1119,5 @@
+@@ -1100,5 +1123,5 @@
                  targets = patrol_targets if patrol_targets is not None else self.exploration_targets(check,maps[1])
                  route = tour.update(position,pose.yaw,now,targets,
 -                                    continue_route=safe and spline is not None)
 +                                    continue_route=safe and spline is not None, candidates=candidates)
                  route_select_sec = time.monotonic()-select_started
              if orbit is not None:
-@@ -1132,4 +1151,6 @@
+@@ -1132,4 +1155,6 @@
              if not s.outcome and unchanged and active and current-odom_at<=self.p["input_timeout_sec"]:
                  self.tour=tour
 +                if candidates is not None and route is not None:
 +                    self.show_roam_candidates(candidates)
                  if rooms is not None:
                      self.commit_room_roam(rooms, crossing_attempt, s.task_id, room_from_pose=room_from_pose)
+@@ -1216,5 +1241,5 @@
+                         self.route_after=current+.5
+                     self.route_revision += 1
+-                if mode=="move" and math.dist(position,goal_xy)<.18:
++                if move_goal_free and math.dist(position,goal_xy)<.18:
+                     s.stop("SUCCEEDED",current)
+                 elif self.interest and self.interest["state"]=="APPROACHING" and not room_wait:
