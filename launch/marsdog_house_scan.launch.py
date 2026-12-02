@@ -88,6 +88,7 @@ def start_stack(_context):
                 "controller_heading_error_threshold": 0.80,
                 "route_span": 1.5,
                 "require_map": True,
+                "rviz_follow_enabled": True,
                 "continuous_roaming": True,
                 "roam_route_continuation": True,
                 "collision_check_mode": "planner",

@@ -26,6 +26,7 @@ patch --batch --forward --fuzz=0 -d "$scan_ws/src" -p1 < "$scripts_dir/patches/s
 # The upstream visualizer is stored with CRLF line endings.
 sed -i 's/\r$//' "$scan_ws/src/third_party/scan_planner/src/traj_utils/src/planning_visualization.cpp"
 patch --batch --forward --fuzz=0 -d "$scan_ws/src" -p1 < "$scripts_dir/patches/scan_rviz.patch"
+patch --batch --forward --fuzz=0 -d "$scan_ws/src" -p1 < "$scripts_dir/patches/scan_rviz_follow.patch"
 
 python3 - "$scan_ws/src/robotics/ros2/src/robot_scan_motion/robot_scan_motion/native_controller.py" <<'PY'
 from pathlib import Path

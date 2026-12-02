@@ -141,9 +141,10 @@ class ScanTour(Node):
         if self.count_publishers("/cmd_vel") != 0:
             raise RuntimeError("Stop other /cmd_vel publishers before starting SCAN motion")
         self.velocity = self.create_publisher(Twist, "/cmd_vel", 1)
-        mode = "explore" if goal is None else "move"
+        mode = "explore" if goal is None else "follow"
         request = ExecuteLocalMotion.Goal(
-            mode=mode, target_source="scan", target_id="tour" if goal is None else "rviz",
+            mode=mode, target_source="scan" if goal is None else "rviz",
+            target_id="tour" if goal is None else "fixed_point",
             parameters_json=json.dumps({
                 "schema_version": 1, "timeout_sec": seconds + 12.0,
                 "max_linear_speed": MAX_LINEAR_SPEED, "max_angular_speed": MAX_ANGULAR_SPEED,

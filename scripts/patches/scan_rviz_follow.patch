@@ -1,0 +1,145 @@
+--- a/robotics/ros2/src/robot_scan_motion/robot_scan_motion/node.py
++++ b/robotics/ros2/src/robot_scan_motion/robot_scan_motion/node.py
+@@ -136,5 +136,6 @@
+                          exploration_rooms_file="", exploration_room_name="",
+                          exploration_room_waypoints="", exploration_room_links_json="[]",
+-                         uwb_follow_enabled=False, uwb_follow_only=False, uwb_target_topic="/uwb/targets",
++                         rviz_follow_enabled=False, uwb_follow_enabled=False, uwb_follow_only=False,
++                         uwb_target_topic="/uwb/targets",
+                          uwb_target_source="uwb_multitag", uwb_target_id="0x87654322",
+                          follow_distance_m=1., follow_hold_tolerance_m=.10, follow_resume_tolerance_m=.25,
+@@ -663,4 +664,7 @@
+                 return GoalResponse.REJECT
+             following=request.mode=="follow"
++            fixed_follow = following and request.target_source == "rviz"
++            if fixed_follow and (not self.p["rviz_follow_enabled"] or request.target_id != "fixed_point"):
++                return GoalResponse.REJECT
+             if following:
+                 extra = extra | {"initial_speed_m_s"}
+@@ -669,11 +673,12 @@
+                         or not 0 < initial <= p.get("max_linear_speed",0)):
+                     return GoalResponse.REJECT
+-            if self.p.get("uwb_follow_only",False) and not following:
++            if self.p.get("uwb_follow_only",False) and (not following or fixed_follow):
+                 return GoalResponse.REJECT
+-            if following and (not self.p.get("uwb_follow_enabled",False)
++            if following and not fixed_follow and (not self.p.get("uwb_follow_enabled",False)
+                     or (request.target_source,request.target_id)!=(self.p["uwb_target_source"],self.p["uwb_target_id"])):
+                 return GoalResponse.REJECT
++            follow_source = "rviz" if fixed_follow else self.p["uwb_target_source"]
+             if (request.mode not in ("move", "explore", "approach", "orbit", "follow") or
+-                    request.target_source not in ((self.p["uwb_target_source"],) if following else VISION_SOURCES if approach else ("scan",)) or
++                    request.target_source not in ((follow_source,) if following else VISION_SOURCES if approach else ("scan",)) or
+                     type(p.get("schema_version")) is not int or p["schema_version"] != 1 or set(p)-TASK_KEYS-extra):
+                 return GoalResponse.REJECT
+@@ -692,9 +697,9 @@
+                 return GoalResponse.REJECT
+             duration=p.get("duration_sec",0)
+-            if (following and (type(duration) not in (int,float) or not math.isfinite(duration)
+-                               or not 0 <= duration <= p["timeout_sec"])
+-                    or not following and duration!=0):
++            if (following and not fixed_follow and (type(duration) not in (int,float) or not math.isfinite(duration)
++                                                    or not 0 <= duration <= p["timeout_sec"])
++                    or (not following or fixed_follow) and duration!=0):
+                 return GoalResponse.REJECT
+-            if (request.mode in ("move", "orbit") or fixed) and (request.goal.header.frame_id != self.p["planning_frame"] or
++            if (request.mode in ("move", "orbit") or fixed or fixed_follow) and (request.goal.header.frame_id != self.p["planning_frame"] or
+                     not all(math.isfinite(v) for v in (request.goal.pose.position.x,request.goal.pose.position.y))):
+                 return GoalResponse.REJECT
+@@ -718,5 +723,6 @@
+             if self.reserved or self.session is not None or self.native is not None or self.pose is None:
+                 return GoalResponse.REJECT
+-            if request.mode != "follow" and (self.p["require_map"] or orbit and use_global_map) and self.map is None:
++            map_required = fixed_follow or (not following and (self.p["require_map"] or orbit and use_global_map))
++            if map_required and self.map is None:
+                 return GoalResponse.REJECT
+             self.reserved = True
+@@ -734,4 +740,5 @@
+             now = time.monotonic()
+             p = json.loads(handle.request.parameters_json)
++            fixed_follow = handle.request.mode == "follow" and handle.request.target_source == "rviz"
+             self.session = Session(bytes(handle.goal_id.uuid).hex(), now,
+                                    self.get_clock().now().nanoseconds/1e9, p["timeout_sec"],
+@@ -739,5 +746,6 @@
+                                    max_v=p["max_linear_speed"], max_w=p["max_angular_speed"],
+                                    max_acc=self.p["max_linear_accel"],
+-                                   continuous=(handle.request.mode=="follow" or handle.request.mode=="explore" and self.p["continuous_roaming"]),
++                                   continuous=(handle.request.mode=="follow" and not fixed_follow or
++                                               handle.request.mode=="explore" and self.p["continuous_roaming"]),
+                                    stop_evidence=self.p["stop_evidence"],
+                                    external_controller=(self.p["velocity_controller"]=="scan_native" and not (
+@@ -766,9 +774,14 @@
+             self.object_target_stamp_ns = 0
+             self.orbit = Orbit(self.goal_xy, p, now, max_acc=self.p["max_linear_accel"]) if self.goal_mode == "orbit" else None
+-            self.follow=Follow(self.follow_settings) if self.goal_mode=="follow" else None
++            settings = self.follow_settings
++            if fixed_follow:
++                settings = replace(settings, target_mode="direct", distance_follow_enabled=False,
++                                   hold_angle_follow_enabled=False)
++            self.follow=Follow(settings) if self.goal_mode=="follow" else None
+             self.follow_duration=p.get("duration_sec",0.) if self.goal_mode=="follow" else 0.
+             self.follow_speed=p.get("initial_speed_m_s",p["max_linear_speed"])
+             self.follow_target_stamp=-math.inf
+             self.follow_sequence=-1
++            self.target_identity = (handle.request.target_source,handle.request.target_id)
+             if self.session.external_controller:
+                 try:self.native=NativeController(self,self.session)
+@@ -776,6 +789,5 @@
+                     self.get_logger().error("SCAN native controller start failed: "+str(exc))
+                     self.session.stop("INPUT_LOST",now)
+-            self.target_identity = (handle.request.target_source,handle.request.target_id)
+-            self.target = self.goal_xy if handle.request.target_source == "vision_object_point" else None
++            self.target = self.goal_xy if fixed_follow or handle.request.target_source == "vision_object_point" else None
+             self.target_at = now
+             if self.approach is not None and object_max_age is not None:
+@@ -979,4 +991,5 @@
+             tour.blocked=list(self.tour.blocked)
+             mode,goal_xy=self.goal_mode,self.goal_xy
++            fixed_follow = mode == "follow" and self.target_identity[0] == "rviz"
+             room_mode = mode == "explore" and isinstance(getattr(self, "exploration_boundary", None), RoomBoundary)
+             use_global_map=self.use_global_map
+@@ -991,6 +1004,6 @@
+             target,target_at,travelled=self.target,self.target_at,s.distance
+             live_object = approach is not None and self.target_identity[0] == "vision_object"
+-            if self.target_identity[0] == "vision_object_point":
+-                target_at = now  # Explicit immutable Goal point, independent of subsequent detector publications.
++            if fixed_follow or self.target_identity[0] == "vision_object_point":
++                target_at = now  # An immutable Goal point has no sensor expiry.
+             route_after=self.route_after
+             route_sent_at=self.route_sent_at
+@@ -1072,7 +1085,12 @@
+                                       candidates=candidates)
+                 elif mode=="follow":
+-                    route,finished=following.update(position,target,target_at,now)
+-                    if self.follow_duration>0 and now-s.started>=self.follow_duration:
+-                        route,finished=[],"SUCCEEDED"
++                    if fixed_follow and not self.traversal(*maps)(goal_xy, goal_xy):
++                        route, finished = [], "NO_VALID_GOAL"
++                    elif fixed_follow and math.dist(position, goal_xy) < .18:
++                        route, finished = [], "SUCCEEDED"
++                    else:
++                        route, finished = following.update(position, target, target_at, now)
++                        if self.follow_duration > 0 and now - s.started >= self.follow_duration:
++                            route, finished = [], "SUCCEEDED"
+                 elif mode=="approach":
+                     route,finished=approach.update(position,target,target_at,now,travelled,check)
+--- a/robotics/ros2/src/robot_scan_motion/robot_scan_motion/native_controller.py
++++ b/robotics/ros2/src/robot_scan_motion/robot_scan_motion/native_controller.py
+@@ -86,4 +86,6 @@
+                 params["finish_dist"]=min(params["finish_dist"],node.approach.reach/2)
+             if follow is not None:
++                if node.p.get("rviz_follow_enabled", False) and node.target_identity[0] == "rviz":
++                    params["use_map_speed_limit"] = False
+                 params.update(speed_ceiling=session.max_v,max_vx=node.follow_speed)
+                 params.update({key:getattr(follow,key) for key in (
+--- a/third_party/scan_planner/src/plan_manage/src/closed_loop_controller.cpp
++++ b/third_party/scan_planner/src/plan_manage/src/closed_loop_controller.cpp
+@@ -79,6 +79,7 @@
+           });
+     }
++    const bool use_map_speed_limit = declare_parameter<bool>("use_map_speed_limit", true);
+     // TF subscriptions declare QoS parameters during construction.
+-    if (smooth_turns_)
++    if (smooth_turns_ && use_map_speed_limit)
+     {
+       tf_buffer_ = std::make_unique<tf2_ros::Buffer>(get_clock());
