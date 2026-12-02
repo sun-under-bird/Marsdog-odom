@@ -1,0 +1,55 @@
+--- a/third_party/scan_planner/src/plan_manage/src/closed_loop_controller.cpp
++++ b/third_party/scan_planner/src/plan_manage/src/closed_loop_controller.cpp
+@@ -142,4 +142,34 @@
+     const double norm = value.norm();
+     return (norm <= max_norm || norm < 1e-6) ? value : value / norm * max_norm;
++  }
++
++  double advanceReference(double time) const
++  {
++    const Eigen::Vector2d robot = odom_pos_.head<2>();
++    const Eigen::Vector2d reference = traj_[0].evaluateDeBoorT(time).head<2>();
++    const Eigen::Vector2d lookahead =
++        traj_[0].evaluateDeBoorT(std::min(time + time_forward_, traj_duration_)).head<2>();
++    const Eigen::Vector2d ahead = lookahead - reference;
++    // A delayed trajectory can start behind the robot. Check whether the
++    // robot has already passed the lookahead along the planned direction.
++    if (ahead.squaredNorm() < 1e-6 || (robot - reference).dot(ahead) < ahead.squaredNorm())
++      return time;
++
++    constexpr double kSearchStepSec = 0.10;
++    const double limit = std::min(time + 3.0 * time_forward_, traj_duration_);
++    double closest_time = time;
++    double closest_distance = (robot - reference).squaredNorm();
++    // Keep the first local minimum so a nearby later branch cannot take over.
++    while (closest_time < limit)
++    {
++      const double next = std::min(closest_time + kSearchStepSec, limit);
++      const Eigen::Vector2d point = traj_[0].evaluateDeBoorT(next).head<2>();
++      const double distance = (robot - point).squaredNorm();
++      if (distance > closest_distance)
++        break;
++      closest_time = next;
++      closest_distance = distance;
++    }
++    return closest_distance < finish_dist_ * finish_dist_ ? closest_time : time;
+   }
+
+@@ -341,6 +371,17 @@
+     double dt = (current_time - last_update_time_).seconds();
+     if (dt < 0.0 || dt > 0.2) dt = 0.0;
++    if (smooth_turns_)
++      exec_time_ = advanceReference(exec_time_);
+     const double t_eval = std::min(exec_time_, traj_duration_);
+     Eigen::Vector3d pos_des = traj_[0].evaluateDeBoorT(t_eval);
++    if (smooth_turns_ && t_eval >= traj_duration_ &&
++        (pos_des - odom_pos_).head<2>().norm() < finish_dist_)
++    {
++      publishExecutionFrozen(false);
++      publishStop();
++      forward_command_ = yaw_command_ = 0.0;
++      last_update_time_ = current_time;
++      return;
++    }
+     const double yaw_error = normalizeAngle(estimateDesiredYaw(t_eval, pos_des) - odom_yaw_);
+     const double yaw_command = std::clamp(kp_yaw_ * yaw_error, -max_vyaw_, max_vyaw_);
