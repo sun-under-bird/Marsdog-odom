@@ -140,7 +140,7 @@ sudo apt install ros-humble-ros-gz-bridge
 bash scripts/run_marsdog_gazebo.sh --world house --scenario cmd_vel --duration 600 --viewer
 ```
 
-在 SSH 无桌面会话中去掉 `--viewer`，Gazebo 仍使用 OGRE2 的无窗口渲染发布相机图像。`--duration` 是预热后的仿真时长，运行中会持续保存 500 Hz 的采样数据。默认预热 4 秒，随后接受 ROS `/cmd_vel`。家庭场景从 `config/marsdog_house_velocity.json` 读取前后速度 −0.30～0.50 m/s 和角速度 ±0.80 rad/s 的指令范围。在另一个终端确认相机和 TF 后，可发送一段低速指令。
+在 SSH 无桌面会话中去掉 `--viewer`，Gazebo 仍使用 OGRE2 的无窗口渲染发布相机图像。`--duration` 是预热后的仿真时长，运行中会持续保存 500 Hz 的采样数据。默认预热 4 秒，随后接受 ROS `/cmd_vel`。家庭场景从 `config/marsdog_house_velocity.json` 读取线速度 ±0.30 m/s 和角速度 ±0.80 rad/s 的指令范围。在另一个终端确认相机和 TF 后，可发送一段低速指令。
 
 ```bash
 source /opt/ros/humble/setup.bash
@@ -347,7 +347,7 @@ ros2 launch "$PWD/launch/marsdog_house_scan.launch.py" \
 
 SCAN 直接订阅 RTAB-Map 的 `/map`。和最初的接入版本一样，额外的全局障碍膨胀为 0 m，巡游只检查路径中心线上的已知可通行格。局部深度规划使用双圆柱足迹，半径 0.23 m、偏移 0.13 m。跟踪朝向偏差超过 0.80 rad（约 46°）时先转向。前视时间为 1.15 s，接续下一个巡游目标时尽量保留可行轨迹。SCAN 和 Gazebo 家庭场景共用 `config/marsdog_house_velocity.json` 中的指令限幅。
 
-控制器从 CAPO 实测位姿瞄准轨迹前视点，随着朝向误差增大逐步降低线速度。行进方向接近原始地图的占用格时，按可用制动距离进一步收速，并保持偏航跟踪。速度计算预留 0.10 m 制动余量，覆盖栅格分辨率和收脚滑移。正常跟踪时限制线速度和角速度的变化率。直线速度上限为 0.50 m/s，角速度上限为 0.80 rad/s。
+控制器从 CAPO 实测位姿瞄准轨迹前视点，随着朝向误差增大逐步降低线速度。行进方向接近原始地图的占用格时，按可用制动距离进一步收速，并保持偏航跟踪。速度计算预留 0.10 m 制动余量，覆盖栅格分辨率和收脚滑移。正常跟踪时限制线速度和角速度的变化率。直线速度上限为 0.30 m/s，角速度上限为 0.80 rad/s。
 
 ~~~bash
 cd ~/Marsdog-odom
