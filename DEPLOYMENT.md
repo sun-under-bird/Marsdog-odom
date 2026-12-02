@@ -403,3 +403,7 @@ ros2 launch "$PWD/launch/marsdog_house_scan.launch.py" \
 这张地图在默认出生点下方有几格未知栅格。从默认出生点运行 SCAN 时，先按第 4.5 节用键盘低速前进约 0.35 m，进入 RViz 上的白色空闲区。退出键盘节点，再按第 4.6 节在终端 C 启动巡游或点选客户端。
 
 在 `elephant` 上复测了两个入口，都取得了已存关键帧的 HF-Net 视觉匹配。Nav2 完成了 0.90 m 的目标，地图坐标下的终点误差为 7.6 cm。SCAN 从已知空闲格开始执行 20 秒巡游，真值累计行程约 4.6 m，结束后确认停稳。测试数据库在退出前后逐字节一致。
+
+Gazebo 已离开默认出生点时，重新启动定位可能让 RTAB-Map 先以地图原点为初值。RViz 若出现错位，先结束正在运行的巡游或导航任务，用 **2D Pose Estimate** 在地图上点选机器人当前的大致位置，并拖出实际朝向。此操作通过 `/initialpose` 更新 RTAB-Map 的初值，无需重启 Gazebo。视觉匹配成功前，地图位姿使用该初值和 CAPO 里程计。
+
+在同一 ROS 域执行 `ros2 topic echo /info --field loop_closure_id` 和 `ros2 topic echo /info --field proximity_detection_id` 可查看是否匹配到保存的关键帧。任一字段大于 0 表示该帧匹配成功。机器狗静止在没有足够共同特征的位置时，可以用键盘低速转向，让相机看到建图时观察过的墙面或家具，再确认匹配和 RViz 位姿。
