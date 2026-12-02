@@ -38,6 +38,7 @@ def start_stack(_context):
         "grid_map.double_cylinder_offset": 0.13,
         "grid_map.depth_filter_mindist": 0.175,
         "grid_map.depth_filter_maxdist": 3.0,
+        "grid_map.depth_filter.retention_sec": 20.0,
         "grid_map.max_ray_length": 3.0,
         "grid_map.skip_pixel": 4,
         "manager.max_vel": max_linear_speed,
