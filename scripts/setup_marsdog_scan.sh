@@ -29,6 +29,7 @@ patch --batch --forward --fuzz=0 -d "$scan_ws/src" -p1 < "$scripts_dir/patches/s
 patch --batch --forward --fuzz=0 -d "$scan_ws/src" -p1 < "$scripts_dir/patches/scan_rviz_follow.patch"
 patch --batch --forward --fuzz=0 -d "$scan_ws/src" -p1 < "$scripts_dir/patches/scan_spatial_progress.patch"
 patch --batch --forward --fuzz=0 -d "$scan_ws/src" -p1 < "$scripts_dir/patches/scan_follow_progress.patch"
+patch --batch --forward --fuzz=0 -d "$scan_ws/src" -p1 < "$scripts_dir/patches/scan_follow_wait_route.patch"
 
 python3 - "$scan_ws/src/robotics/ros2/src/robot_scan_motion/robot_scan_motion/native_controller.py" <<'PY'
 from pathlib import Path

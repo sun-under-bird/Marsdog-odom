@@ -1,0 +1,23 @@
+--- a/robotics/ros2/src/robot_scan_motion/robot_scan_motion/node.py
++++ b/robotics/ros2/src/robot_scan_motion/robot_scan_motion/node.py
+@@ -797,4 +797,5 @@
+             self.progress = Progress()
+             self.turn_progress = TurnProgress() if fixed_follow else None
++            self.follow_wait_route_at = None
+             self.finished.clear()
+             self.completion=Future(executor=self.executor)
+@@ -1443,4 +1444,14 @@
+                 s.stop("NO_PROGRESS", current)
+                 v, lateral, w, frozen = 0., 0., 0., True
++            if fixed_follow and not s.outcome:
++                if any((v, lateral, w)):
++                    self.follow_wait_route_at = None
++                elif s.state == "WAIT_ROUTE":
++                    if self.follow_wait_route_at is None:
++                        self.follow_wait_route_at = current
++                    elif current - self.follow_wait_route_at >= following.c.replan_retry_sec:
++                        self.get_logger().warning(f"SCAN task {s.task_id}: stopped without a replacement trajectory")
++                        s.stop("NO_VALID_GOAL", current)
++                        frozen = True
+             msg=TwistStamped()
+             msg.header.frame_id=self.p["command_frame"]
