@@ -48,6 +48,7 @@ def start_stack(_context):
             PythonLaunchDescriptionSource(str(Path(__file__).with_name("marsdog_house_nav.launch.py"))),
             launch_arguments={
                 "database_path": LaunchConfiguration("database_path"),
+                "hfnet_model": LaunchConfiguration("hfnet_model"),
                 "localization": LaunchConfiguration("localization"),
                 "use_rviz": LaunchConfiguration("use_rviz"),
                 "use_nav2": "false",
@@ -97,6 +98,7 @@ def start_stack(_context):
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("database_path", default_value="~/.ros/marsdog_house.db"),
+        DeclareLaunchArgument("hfnet_model", default_value="", description="Optional full HF-Net CPU ONNX model"),
         DeclareLaunchArgument("localization", default_value="true", choices=["false", "true"]),
         DeclareLaunchArgument("use_rviz", default_value="false", choices=["false", "true"]),
         OpaqueFunction(function=start_stack),

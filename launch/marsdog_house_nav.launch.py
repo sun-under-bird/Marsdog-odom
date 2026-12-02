@@ -1,11 +1,16 @@
 """RGB-D mapping, visual localization and navigation in the Marsdog house."""
 
+import os
 from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
+from launch.actions import (
+    DeclareLaunchArgument, EmitEvent, ExecuteProcess, IncludeLaunchDescription, OpaqueFunction, RegisterEventHandler,
+)
 from launch.conditions import IfCondition
+from launch.event_handlers import OnProcessExit
+from launch.events import Shutdown
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
@@ -22,11 +27,42 @@ def start_stack(context):
     navigation = IfCondition(LaunchConfiguration("use_nav2")).evaluate(context)
     rviz = IfCondition(LaunchConfiguration("use_rviz")).evaluate(context)
     database = Path(LaunchConfiguration("database_path").perform(context)).expanduser().resolve()
+    hfnet_path = LaunchConfiguration("hfnet_model").perform(context)
     if localization and not database.is_file():
         raise RuntimeError(f"RTAB-Map localization requires an existing database: {database}")
     database.parent.mkdir(parents=True, exist_ok=True)
 
-    actions = [
+    actions = []
+    hfnet_parameters = {}
+    hfnet_remaps = []
+    if hfnet_path:
+        model = Path(hfnet_path).expanduser().resolve()
+        if not model.is_file():
+            raise RuntimeError(f"HF-Net requires an existing full 640x480 ONNX model: {model}")
+        venv = Path(os.environ.get("CAPO_SIM_VENV", Path.home() / "capo_sim_venv"))
+        frontend = ExecuteProcess(cmd=[
+            str(venv / "bin/python"), "-B", str(REPO / "integration/marsdog_hfnet_rgbd.py"),
+            "--ros-args", "-p", "use_sim_time:=true", "-p", f"model_path:={model}",
+        ], output="screen")
+        actions.extend([
+            RegisterEventHandler(OnProcessExit(target_action=frontend, on_exit=[
+                EmitEvent(event=Shutdown(reason="HF-Net CPU frontend exited")),
+            ])),
+            frontend,
+        ])
+        hfnet_parameters = {
+            "subscribe_rgbd": True,
+            "subscribe_rgb": False,
+            "subscribe_depth": False,
+            "Rtabmap/DetectionRate": "0",
+            "Mem/UseOdomFeatures": "true",
+            "Kp/TfIdfLikelihoodUsed": "false",
+            "RGBD/LinearUpdate": "0" if localization else "0.10",
+            "RGBD/AngularUpdate": "0" if localization else "0.10",
+        }
+        hfnet_remaps = [("rgbd_image", "/slam/hfnet/rgbd_image")]
+
+    actions.append(
         Node(
             package="rtabmap_slam",
             executable="rtabmap",
@@ -68,15 +104,16 @@ def start_stack(context):
                 "Grid/RangeMax": "3.0",
                 "Grid/MaxGroundHeight": "0.10",
                 "Grid/MaxObstacleHeight": "0.70",
+                **hfnet_parameters,
             }],
             remappings=[
                 ("rgb/image", "/camera/image"),
                 ("depth/image", DEPTH),
                 ("rgb/camera_info", CAMERA_INFO),
                 ("odom", ODOM),
-            ],
-        ),
-    ]
+            ] + hfnet_remaps,
+        )
+    )
 
     if navigation:
         nav2 = Path(get_package_share_directory("nav2_bringup"))
@@ -126,6 +163,7 @@ def start_stack(context):
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("database_path", default_value="~/.ros/marsdog_house.db"),
+        DeclareLaunchArgument("hfnet_model", default_value="", description="Optional full HF-Net CPU ONNX model"),
         DeclareLaunchArgument("localization", default_value="false", choices=["false", "true"]),
         DeclareLaunchArgument("use_nav2", default_value="false", choices=["false", "true"]),
         DeclareLaunchArgument("use_rviz", default_value="false", choices=["false", "true"]),

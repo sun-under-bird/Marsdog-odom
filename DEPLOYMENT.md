@@ -361,3 +361,35 @@ python3 -B integration/marsdog_scan_tour.py --seconds 30
 在 `elephant` 上重新建图并导出 0.05 m/格的栅格，在线建图和重开数据库各完成一次约 0.9 m 的 Nav2 目标，地图平面终点误差分别为 6.9 cm 和 8.3 cm。历史版本 `4e7041d` 以 0.32 m/s 和 0.55 rad/s 的指令上限进行了 80 秒巡游测试，真值累计行程 9.82 m，机身中心离墙最近约 0.43 m。按导航足迹和场景墙体估算，最小分离距离约为 0.09 m。测试前 30 仿真秒的平均行进速度约为 0.22 m/s，包含等待和转向。后段停在局部地图的未知边缘，任务结束时 SCAN 确认停稳。
 
 历史版本 `e29244a` 使用 0.42 m 全局膨胀与带制动余量的控制器，在 27 秒巡游中累计行程 8.54 m，机身中心离墙最近约 0.49 m。
+
+### 4.7 加载 HF-Net 家庭地图
+
+按第 4.5 节启动 Gazebo。HF-Net CPU 前端每秒处理最多一组同步 RGB-D，发布局部特征和全局描述子。RTAB-Map 用这些特征在已有数据库中定位并发布 `map → odom`。Nav2 和 SCAN 使用该地图、CAPO 里程计和 D435i 深度避障。
+
+在 `elephant` 上，数据库和模型已经就位。另一台机器需要复制数据库和同一份 640×480 ONNX 模型，并在 `~/capo_sim_venv` 中安装 `onnxruntime`。模型包含 256 维局部描述子和 4096 维全局描述子，来源为官方 HF-Net。模型与数据库作为部署数据保存。[HF-Net 源码和权重](https://github.com/ethz-asl/hfnet)
+
+终端 B 启动 Nav2 定位导航。地图出现后，在 RViz 用 **2D Goal Pose** 发送已知空闲区的目标。
+
+```bash
+cd ~/Marsdog-odom
+source /opt/ros/humble/setup.bash
+export ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1
+HFNET_DB="$HOME/marsdog_maps/hfnet-params-20261202.xTFxXP/hfnet-cpu.db"
+HFNET_MODEL="$HOME/models/marsdog-hfnet/hfnet-640x480.onnx"
+ros2 launch "$PWD/launch/marsdog_house_nav.launch.py" \
+  database_path:="$HFNET_DB" hfnet_model:="$HFNET_MODEL" \
+  localization:=true use_nav2:=true use_rviz:=true
+```
+
+切到巡游前，结束上述导航启动组，在同一终端启动 SCAN。
+
+```bash
+SCAN_REV="$(git -C "$HOME/marsdog-life-system-orin" rev-parse HEAD)"
+source "${CAPO_SCAN_WS:-$HOME/capo_scan_ws}/$SCAN_REV/install/local_setup.bash"
+ros2 launch "$PWD/launch/marsdog_house_scan.launch.py" \
+  database_path:="$HFNET_DB" hfnet_model:="$HFNET_MODEL" use_rviz:=true
+```
+
+这张地图在默认出生点下方有几格未知栅格。从默认出生点运行 SCAN 时，先按第 4.5 节用键盘低速前进约 0.35 m，进入 RViz 上的白色空闲区。退出键盘节点，再按第 4.6 节在终端 C 启动 `integration/marsdog_scan_tour.py`。
+
+在 `elephant` 上复测了两个入口，都取得了已存关键帧的 HF-Net 视觉匹配。Nav2 完成了 0.90 m 的目标，地图坐标下的终点误差为 7.6 cm。SCAN 从已知空闲格开始执行 20 秒巡游，真值累计行程约 4.6 m，结束后确认停稳。测试数据库在退出前后逐字节一致。
