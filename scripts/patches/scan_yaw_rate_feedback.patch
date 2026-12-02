@@ -1,0 +1,41 @@
+--- a/third_party/scan_planner/src/plan_manage/src/closed_loop_controller.cpp
++++ b/third_party/scan_planner/src/plan_manage/src/closed_loop_controller.cpp
+@@ -296,4 +296,6 @@
+     odom_yaw_ = std::atan2(2.0 * (q.w() * q.z() + q.x() * q.y()),
+                          1.0 - 2.0 * (q.y() * q.y() + q.z() * q.z()));
++    const double yaw_rate = msg->twist.twist.angular.z;
++    odom_yaw_rate_ = std::isfinite(yaw_rate) ? yaw_rate : 0.0;
+     have_odom_ = true;
+     odom_received_ = std::chrono::steady_clock::now();
+@@ -385,5 +387,7 @@
+     }
+     const double yaw_error = normalizeAngle(estimateDesiredYaw(t_eval, pos_des) - odom_yaw_);
+-    const double yaw_command = std::clamp(kp_yaw_ * yaw_error, -max_vyaw_, max_vyaw_);
++    constexpr double kYawRateDamping = 0.40;
++    const double damping = smooth_turns_ ? kYawRateDamping * odom_yaw_rate_ : 0.0;
++    const double yaw_command = std::clamp(kp_yaw_ * yaw_error - damping, -max_vyaw_, max_vyaw_);
+     double progress_scale = 1.0;
+     if (smooth_turns_)
+@@ -391,4 +395,5 @@
+       constexpr double kSlowdownStartFraction = 0.18;
+       constexpr double kYawAcceleration = 3.5;
++      constexpr double kYawDeceleration = 8.0;
+       const double ratio = std::clamp((std::abs(yaw_error) / heading_error_threshold_ -
+                                       kSlowdownStartFraction) / (1.0 - kSlowdownStartFraction), 0.0, 1.0);
+@@ -400,6 +405,8 @@
+       const double travel_yaw = odom_yaw_ + (velocity.dot(forward) < 0.0 ? M_PI : 0.0);
+       progress_scale = std::min(progress_scale, wallSpeedLimit(travel_yaw) / max_vx_);
+-      yaw_command_ += std::clamp(yaw_command - yaw_command_,
+-                                 -kYawAcceleration * dt, kYawAcceleration * dt);
++      const double target_yaw_rate = yaw_command_ * yaw_command < 0.0 ? 0.0 : yaw_command;
++      const double rate = std::abs(target_yaw_rate) < std::abs(yaw_command_)
++                          ? kYawDeceleration : kYawAcceleration;
++      yaw_command_ += std::clamp(target_yaw_rate - yaw_command_, -rate * dt, rate * dt);
+     }
+     if (std::abs(yaw_error) > heading_error_threshold_)
+@@ -470,4 +477,5 @@
+   Eigen::Vector3d odom_pos_{Eigen::Vector3d::Zero()};
+   double odom_yaw_{0.0};
++  double odom_yaw_rate_{0.0};
+   double exec_time_{0.0};
+   rclcpp::Time last_update_time_{0, 0, RCL_ROS_TIME};
