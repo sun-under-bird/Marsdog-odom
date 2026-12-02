@@ -55,11 +55,11 @@ Visualization Manager:
       Topic:
         Value: /scan_explore/roam_candidates
         Durability Policy: Transient Local
-    - Class: rviz_default_plugins/Marker
+    - Class: rviz_default_plugins/MarkerArray
       Enabled: true
       Name: SCAN Collision Footprint
       Topic:
-        Value: /scan_explore/self_inflation
+        Value: /scan_explore/collision_footprint
         Durability Policy: Transient Local
     - Class: rviz_default_plugins/PointCloud2
       Enabled: true

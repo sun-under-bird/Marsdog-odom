@@ -343,7 +343,7 @@ ros2 launch "$PWD/launch/marsdog_house_scan.launch.py" \
   database_path:="$HOME/marsdog_maps/house_textured.db" use_rviz:=true
 ~~~
 
-`use_rviz:=true` 打开 SCAN 专用视图，固定坐标系为 `map`。绿色箭头显示 CAPO 位姿，浅蓝线显示 SCAN 收到的参考路径，黄到红的曲线显示优化后的局部轨迹，白色球显示规划器处理的航点，紫色小球显示最近一次选路中通过地图和方向检查的候选点。巡游按方向、距离和访问记录给候选点打分。红色点云显示 D435i 深度构建的占用体素，在 Displays 中还可打开膨胀体素、深度点云和局部 A* 绕障路径。
+`use_rviz:=true` 打开 SCAN 专用视图，固定坐标系为 `map`。绿色箭头显示 CAPO 位姿，浅蓝线显示 SCAN 收到的参考路径，黄到红的曲线显示优化后的局部轨迹，白色球显示规划器处理的航点，紫色小球显示最近一次选路中通过地图和方向检查的候选点。巡游按方向、距离和访问记录给候选点打分。**SCAN Collision Footprint** 同时显示前方的蓝色圆柱和后方的橙色圆柱，随机身姿态更新。红色点云显示 D435i 深度构建的占用体素，在 Displays 中还可打开膨胀体素、深度点云和局部 A* 绕障路径。
 
 在终端 C 使用相同的 Humble 和 SCAN 环境及 ROS 域，开始 30 秒探索。`Ctrl+C` 可提前结束。客户端提交 SCAN 的空间巡游任务，转发前后速度和偏航速度到 Gazebo 的 `/cmd_vel`。结束时会撤销任务，打印 SCAN 基于 CAPO 里程计确认的停车结果。准备切回 Nav2 时，先结束客户端和终端 B 的启动组，再按第 4.5 节启动定位导航。
 
