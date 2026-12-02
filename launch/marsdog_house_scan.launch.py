@@ -71,7 +71,6 @@ def start_stack(_context):
             executable="scan_motion_server",
             name="scan_motion_server",
             output="screen",
-            remappings=[("/map", "/marsdog/scan_clearance_map")],
             parameters=[{
                 "use_sim_time": True,
                 "odom_topic": "/SMX/Odom",
@@ -85,7 +84,6 @@ def start_stack(_context):
                 "controller_time_forward": 1.15,
                 "controller_kp_yaw": 1.80,
                 "controller_heading_error_threshold": 0.80,
-                "footprint_radius": 0.42,
                 "route_span": 1.5,
                 "require_map": True,
                 "continuous_roaming": True,

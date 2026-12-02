@@ -6,10 +6,8 @@ import math
 from pathlib import Path
 import time
 
-import cv2
 from geometry_msgs.msg import Twist, TwistStamped
 from nav_msgs.msg import OccupancyGrid
-import numpy as np
 import rclpy
 from rclpy.action import ActionClient
 from rclpy.node import Node
@@ -21,8 +19,6 @@ from robot_local_motion.action import ExecuteLocalMotion
 from std_msgs.msg import Bool, String
 
 
-# Circumscribed radius of the 0.36 m front, 0.21 m half-width Nav2 footprint.
-MAP_WALL_CLEARANCE = 0.42
 COMMAND_RANGES = json.loads(
     (Path(__file__).resolve().parents[1] / "config/marsdog_house_velocity.json").read_text()
 )
@@ -40,7 +36,6 @@ class ScanTour(Node):
         self.map_ready = False
         self.depth_ready = False
         map_qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-        self.clearance_map = self.create_publisher(OccupancyGrid, "/marsdog/scan_clearance_map", map_qos)
         self.create_subscription(OccupancyGrid, "/map", self.on_map, map_qos)
         self.create_subscription(Bool, "/scan_explore/grid_map/depth_ready", self.on_depth, 1)
         self.velocity = None
@@ -51,19 +46,13 @@ class ScanTour(Node):
         self.state = None
 
     def on_map(self, message):
-        if (message.header.frame_id != "map" or not message.data
-                or not math.isfinite(message.info.resolution) or message.info.resolution <= 0
-                or len(message.data) != message.info.width * message.info.height):
-            self.map_ready = False
-            return
-        cells = np.array(message.data, dtype=np.int8).reshape(message.info.height, message.info.width)
-        # SCAN's planner mode checks only the centerline in its global map.
-        # Supply occupied-cell clearance while retaining unknown cells as unknown.
-        wall_distances = cv2.distanceTransform((cells < 50).astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_5)
-        cells[(cells >= 0) & (wall_distances * message.info.resolution <= MAP_WALL_CLEARANCE)] = 100
-        message.data = cells.ravel().tolist()
-        self.clearance_map.publish(message)
-        self.map_ready = True
+        self.map_ready = (
+            message.header.frame_id == "map"
+            and bool(message.data)
+            and math.isfinite(message.info.resolution)
+            and message.info.resolution > 0
+            and len(message.data) == message.info.width * message.info.height
+        )
 
     def on_depth(self, message):
         self.depth_ready = message.data
@@ -104,7 +93,6 @@ class ScanTour(Node):
     def ready(self):
         return (self.map_ready and self.depth_ready and self.client.server_is_ready()
                 and self.get_clock().now().nanoseconds >= 4_500_000_000
-                and self.clearance_map.get_subscription_count() > 0
                 and any(endpoint.node_name == "marsdog_gazebo_bridge"
                         for endpoint in self.get_subscriptions_info_by_topic("/cmd_vel")))
 

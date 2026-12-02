@@ -34,8 +34,8 @@
 +      tf_buffer_ = std::make_unique<tf2_ros::Buffer>(get_clock());
 +      tf_listener_ = std::make_unique<tf2_ros::TransformListener>(*tf_buffer_, this, false);
 +      map_sub_ = create_subscription<nav_msgs::msg::OccupancyGrid>(
-+          "/marsdog/scan_clearance_map", rclcpp::QoS(1).transient_local(),
-+          [this](nav_msgs::msg::OccupancyGrid::ConstSharedPtr grid) { clearance_map_ = grid; });
++          "/map", rclcpp::QoS(1).transient_local(),
++          [this](nav_msgs::msg::OccupancyGrid::ConstSharedPtr grid) { occupancy_map_ = grid; });
 +    }
      // This process belongs to one Goal. A live speed update cannot replace
      // its target, reset its deadline, grant a lease, or create motion authority.
@@ -57,7 +57,7 @@
 
 +  double wallSpeedLimit(double travel_yaw) const
 +  {
-+    const auto &grid = clearance_map_;
++    const auto &grid = occupancy_map_;
 +    if (!grid || grid->header.frame_id.empty() ||
 +        !std::isfinite(grid->info.resolution) || grid->info.resolution <= 0.0)
 +      return max_vx_;
@@ -85,8 +85,8 @@
 +    const double cell = grid->info.resolution;
 +    const double step = cell * 0.5;
 +
-+    // Fit the forward motion inside the already-inflated map. The response
-+    // term allows for stride and tracking lag before braking takes effect.
++    // Limit speed using the distance to occupied cells along the travel direction.
++    // The response term accounts for stride and tracking lag before braking.
 +    constexpr double kBrake = 0.75;
 +    constexpr double kResponse = 0.85;
 +    // Leave room for grid quantization and drift while rotating on the spot.
@@ -188,7 +188,7 @@
 +  std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
 +  std::unique_ptr<tf2_ros::TransformListener> tf_listener_;
 +  rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr map_sub_;
-+  nav_msgs::msg::OccupancyGrid::ConstSharedPtr clearance_map_;
++  nav_msgs::msg::OccupancyGrid::ConstSharedPtr occupancy_map_;
 +  double forward_command_{0.0}, yaw_command_{0.0};
    rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr adjustment_;
  };
