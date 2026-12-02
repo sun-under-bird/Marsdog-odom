@@ -155,7 +155,7 @@ def start_stack(context):
             name="rviz2",
             output="screen",
             parameters=[{"use_sim_time": True}],
-            arguments=["-d", str(REPO / "config/marsdog_house_nav.rviz")],
+            arguments=["-d", LaunchConfiguration("rviz_config")],
         ))
     return actions
 
@@ -167,6 +167,7 @@ def generate_launch_description():
         DeclareLaunchArgument("localization", default_value="false", choices=["false", "true"]),
         DeclareLaunchArgument("use_nav2", default_value="false", choices=["false", "true"]),
         DeclareLaunchArgument("use_rviz", default_value="false", choices=["false", "true"]),
+        DeclareLaunchArgument("rviz_config", default_value=str(REPO / "config/marsdog_house_nav.rviz")),
         DeclareLaunchArgument("nav2_params", default_value=str(REPO / "config/marsdog_house_nav2.yaml")),
         OpaqueFunction(function=start_stack),
     ])

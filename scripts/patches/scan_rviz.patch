@@ -1,0 +1,143 @@
+--- a/third_party/scan_planner/src/traj_utils/src/planning_visualization.cpp
++++ b/third_party/scan_planner/src/traj_utils/src/planning_visualization.cpp
+@@ -24,5 +24,5 @@
+   {
+     visualization_msgs::msg::Marker sphere, line_strip;
+-    sphere.header.frame_id = line_strip.header.frame_id = "world";
++    sphere.header.frame_id = line_strip.header.frame_id = node_->get_parameter("grid_map.frame_id").as_string();
+     sphere.header.stamp = line_strip.header.stamp = node_->now();
+     sphere.type = visualization_msgs::msg::Marker::SPHERE_LIST;
+@@ -135,5 +135,5 @@
+   {
+     visualization_msgs::msg::Marker sphere;
+-    sphere.header.frame_id = "world";
++    sphere.header.frame_id = node_->get_parameter("grid_map.frame_id").as_string();
+     sphere.header.stamp = node_->now();
+     sphere.type = visualization_msgs::msg::Marker::SPHERE;
+@@ -234,5 +234,5 @@
+
+     visualization_msgs::msg::Marker sphere, line_strip;
+-    sphere.header.frame_id = line_strip.header.frame_id = "world";
++    sphere.header.frame_id = line_strip.header.frame_id = node_->get_parameter("grid_map.frame_id").as_string();
+     sphere.header.stamp = line_strip.header.stamp = node_->now();
+     sphere.type = visualization_msgs::msg::Marker::SPHERE_LIST;
+--- a/robotics/ros2/src/robot_scan_motion/package.xml
++++ b/robotics/ros2/src/robot_scan_motion/package.xml
+@@ -9,4 +9,5 @@
+   <exec_depend>marsdog_interfaces</exec_depend><exec_depend>geometry_msgs</exec_depend>
+   <exec_depend>nav_msgs</exec_depend><exec_depend>std_msgs</exec_depend>
++  <exec_depend>visualization_msgs</exec_depend>
+   <exec_depend>scan_planner</exec_depend><exec_depend>scan_planner_msgs</exec_depend><exec_depend>tf2_ros</exec_depend>
+   <exec_depend>python3-numpy</exec_depend><exec_depend>python3-yaml</exec_depend><exec_depend>python3-opencv</exec_depend>
+--- a/robotics/ros2/src/robot_scan_motion/robot_scan_motion/touring.py
++++ b/robotics/ros2/src/robot_scan_motion/robot_scan_motion/touring.py
+@@ -76,5 +76,5 @@
+         self.route = []
+
+-    def choose(self, position, yaw, now, traversable, *, max_turn=math.pi, prefer_near=False):
++    def choose(self, position, yaw, now, traversable, *, max_turn=math.pi, prefer_near=False, candidates=None):
+         choices = []
+         self.blocked = [(a,t) for a,t in self.blocked if t > now]
+@@ -90,4 +90,6 @@
+                                   math.dist(p,failed) < .25 for failed,_ in self.failed_targets)
+                 if not blocked and traversable(position, p):
++                    if candidates is not None:
++                        candidates.append(p)
+                     choices.append((self._score(p, yaw, turn, now), p, heading))
+         if prefer_near and self.failed_targets:
+@@ -96,5 +98,5 @@
+         return max(choices, default=None, key=lambda item:item[0])
+
+-    def update(self, position, yaw, now, traversable, *, continue_route=False):
++    def update(self, position, yaw, now, traversable, *, continue_route=False, candidates=None):
+         self.observe(*position, now)
+         # Rebuild early, keeping the same task and controller. No arrival pause.
+@@ -108,5 +110,5 @@
+                     return None
+                 heading = math.atan2(endpoint[1]-position[1], endpoint[0]-position[0])
+-                next_leg = self.choose(endpoint, heading, now, traversable, max_turn=math.pi/2)
++                next_leg = self.choose(endpoint, heading, now, traversable, max_turn=math.pi/2, candidates=candidates)
+                 if next_leg is None:
+                     return None
+@@ -117,10 +119,10 @@
+                 return None
+         recovering = not self.route and bool(self.failed_targets)
+-        first = self.choose(position, yaw, now, traversable, prefer_near=recovering)
++        first = self.choose(position, yaw, now, traversable, prefer_near=recovering, candidates=candidates)
+         if first is None:
+             self.route = []
+             return []
+         _, p, heading = first
+-        second = None if recovering and self.failed_targets else self.choose(p, heading, now, traversable)
++        second = None if recovering and self.failed_targets else self.choose(p, heading, now, traversable, candidates=candidates)
+         self.route = [p] + ([second[1]] if second is not None else [])
+         self.last_route = now
+--- a/robotics/ros2/src/robot_scan_motion/robot_scan_motion/node.py
++++ b/robotics/ros2/src/robot_scan_motion/robot_scan_motion/node.py
+@@ -18,5 +18,5 @@
+ from rclpy.task import Future
+ from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
+-from geometry_msgs.msg import PoseStamped, TwistStamped, Twist
++from geometry_msgs.msg import Point, PoseStamped, TwistStamped, Twist
+ from nav_msgs.msg import Odometry, OccupancyGrid, Path as RosPath
+ from std_msgs.msg import Bool, String
+@@ -26,4 +26,5 @@
+ from scan_planner_msgs.msg import Bspline
+ from tf2_ros import Buffer
++from visualization_msgs.msg import Marker
+ from .tf_receiver import TfReceiver
+
+@@ -235,4 +236,7 @@
+         self.tf = Buffer()
+         self.command_pub = self.create_publisher(TwistStamped, "/robot_scan/command", 10)
++        self.candidate_pub = self.create_publisher(
++            Marker, "/scan_explore/roam_candidates",
++            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+         self.path_pub = self.create_publisher(RosPath, "/scan_explore/initial_path", 1)
+         if isinstance(self.exploration_boundary, RoomBoundary):
+@@ -918,4 +922,17 @@
+             self.log_room_crossing(crossing, goal_uuid, "ABORTED", "ROUTE_UNSAFE")
+
++    def show_roam_candidates(self, candidates):
++        marker = Marker()
++        marker.header.frame_id = self.p["planning_frame"]
++        marker.header.stamp = self.get_clock().now().to_msg()
++        marker.ns = "roam_candidates"
++        marker.type = Marker.SPHERE_LIST
++        marker.action = Marker.ADD if candidates else Marker.DELETE
++        marker.pose.orientation.w = 1.
++        marker.scale.x = marker.scale.y = marker.scale.z = .075
++        marker.color.r, marker.color.g, marker.color.b, marker.color.a = .68, .25, 1., .86
++        marker.points = [Point(x=x, y=y, z=.055) for x,y in candidates]
++        self.candidate_pub.publish(marker)
++
+     def send_route(self, route, *, normal_roam=False):
+         msg = RosPath()
+@@ -1030,4 +1047,5 @@
+             lateral=0.
+             spline=s.spline
++        candidates = [] if mode == "explore" and self.candidate_pub.get_subscription_count() else None
+         route=finished=blocked_details=None
+         safe=False
+@@ -1047,5 +1065,6 @@
+                 elif (mode=="explore" and not normal_roam and
+                       not (interest and interest["state"]=="APPROACHING") and now>=route_after):
+-                    route=tour.update(position,pose.yaw,now,self.exploration_targets(check,maps[1]))
++                    route=tour.update(position,pose.yaw,now,self.exploration_targets(check,maps[1]),
++                                      candidates=candidates)
+                 elif mode=="follow":
+                     route,finished=following.update(position,target,target_at,now)
+@@ -1100,5 +1119,5 @@
+                 targets = patrol_targets if patrol_targets is not None else self.exploration_targets(check,maps[1])
+                 route = tour.update(position,pose.yaw,now,targets,
+-                                    continue_route=safe and spline is not None)
++                                    continue_route=safe and spline is not None, candidates=candidates)
+                 route_select_sec = time.monotonic()-select_started
+             if orbit is not None:
+@@ -1132,4 +1151,6 @@
+             if not s.outcome and unchanged and active and current-odom_at<=self.p["input_timeout_sec"]:
+                 self.tour=tour
++                if candidates is not None and route is not None:
++                    self.show_roam_candidates(candidates)
+                 if rooms is not None:
+                     self.commit_room_roam(rooms, crossing_attempt, s.task_id, room_from_pose=room_from_pose)

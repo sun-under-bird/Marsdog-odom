@@ -1,0 +1,114 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Displays:
+    - Class: rviz_default_plugins/Map
+      Enabled: true
+      Name: RTAB-Map
+      Topic:
+        Value: /map
+        Durability Policy: Transient Local
+    - Class: rviz_default_plugins/Odometry
+      Enabled: true
+      Name: CAPO Pose
+      Keep: 1
+      Shape:
+        Value: Arrow
+        Color: 65; 214; 115
+        Shaft Length: 0.34
+        Shaft Radius: 0.035
+        Head Length: 0.13
+        Head Radius: 0.07
+      Covariance:
+        Value: false
+      Topic:
+        Value: /SMX/Odom_2D
+        Reliability Policy: Best Effort
+    - Class: rviz_default_plugins/Path
+      Enabled: true
+      Name: SCAN Reference
+      Color: 45; 208; 255
+      Line Style: Billboards
+      Line Width: 0.035
+      Offset:
+        Z: 0.04
+      Topic:
+        Value: /scan_explore/initial_path
+    - Class: rviz_default_plugins/Marker
+      Enabled: true
+      Name: SCAN Local Trajectory
+      Topic:
+        Value: /scan_explore/optimal_list
+        Depth: 20
+        Durability Policy: Transient Local
+    - Class: rviz_default_plugins/Marker
+      Enabled: true
+      Name: SCAN Waypoints
+      Topic:
+        Value: /scan_explore/goal_point
+        Depth: 20
+        Durability Policy: Transient Local
+    - Class: rviz_default_plugins/Marker
+      Enabled: true
+      Name: SCAN Roam Candidates
+      Topic:
+        Value: /scan_explore/roam_candidates
+        Durability Policy: Transient Local
+    - Class: rviz_default_plugins/Marker
+      Enabled: true
+      Name: SCAN Collision Footprint
+      Topic:
+        Value: /scan_explore/self_inflation
+        Durability Policy: Transient Local
+    - Class: rviz_default_plugins/PointCloud2
+      Enabled: true
+      Name: SCAN Occupied Voxels
+      Topic:
+        Value: /scan_explore/grid_map/occupancy
+        Reliability Policy: Best Effort
+      Style: Flat Squares
+      Size (m): 0.045
+      Color Transformer: FlatColor
+      Color: 240; 80; 54
+    - Class: rviz_default_plugins/PointCloud2
+      Enabled: false
+      Name: SCAN Inflated Voxels
+      Topic:
+        Value: /scan_explore/grid_map/occupancy_inflate
+        Reliability Policy: Best Effort
+      Style: Flat Squares
+      Size (m): 0.045
+      Alpha: 0.48
+      Color Transformer: FlatColor
+      Color: 255; 141; 54
+    - Class: rviz_default_plugins/PointCloud2
+      Enabled: false
+      Name: SCAN Depth Cloud
+      Topic:
+        Value: /scan_explore/grid_map/depth_cloud
+        Reliability Policy: Best Effort
+      Style: Points
+      Size (Pixels): 2
+      Color Transformer: FlatColor
+      Color: 82; 199; 209
+    - Class: rviz_default_plugins/Marker
+      Enabled: false
+      Name: SCAN A-Star Detours
+      Topic:
+        Value: /scan_explore/a_star_list
+        Depth: 20
+        Durability Policy: Transient Local
+  Global Options:
+    Fixed Frame: map
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/SetGoal
+      Topic:
+        Value: /marsdog/scan_goal
+  Views:
+    Current:
+      Class: rviz_default_plugins/TopDownOrtho
+      Name: Top Down
+      Scale: 65

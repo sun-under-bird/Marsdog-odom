@@ -311,17 +311,17 @@ ros2 launch "$PWD/launch/marsdog_house_nav.launch.py" \
 
 ### 4.6 CPU 版 SCAN 空间探索
 
-此入口复用灵猫的 SCAN 巡游规划器和速度控制器。RTAB-Map 在 CPU 上处理 Gazebo 的 D435i RGB-D，SCAN 用同一份深度图和 CAPO 三维里程计 `/SMX/Odom` 生成局部轨迹。RTAB-Map 继续使用 CAPO TF，普通点到点导航沿用第 4.5 节的 Nav2。Gazebo 的图像渲染仍使用 OGRE2。
+此入口复用灵猫的 SCAN 局部规划器和速度控制器，支持空间巡游和固定点移动。RTAB-Map 在 CPU 上处理 Gazebo 的 D435i RGB-D，SCAN 用同一份深度图和 CAPO 三维里程计 `/SMX/Odom` 生成局部轨迹。跨房间的全局路径规划使用第 4.5 节的 Nav2。Gazebo 的图像渲染使用 OGRE2。
 
 在已安装第 4.1、4.5 节依赖的仿真主机上，准备灵猫 `orin/lingmao-runtime` 的独立 Git 克隆。本次测试的源码提交是 `0bbf1c263dc5a69a2bf793d9084aeeccd6c44a09`。从 Marsdog 项目根目录构建所需 ROS 包。
 
 ~~~bash
 sudo apt install libeigen3-dev libpcl-dev libopencv-dev \
-  ros-humble-cv-bridge ros-humble-pcl-conversions python3-opencv
+  ros-humble-cv-bridge ros-humble-pcl-conversions ros-humble-tf2-geometry-msgs python3-opencv
 bash scripts/setup_marsdog_scan.sh "$HOME/marsdog-life-system-orin"
 ~~~
 
-安装脚本构建当前灵猫克隆 `HEAD` 对应的工作区，默认放在 `~/capo_scan_ws/<提交号>`。它在构建副本中启用控制器的仿真时钟和 Marsdog 转弯控制。已有工作区更新后也需运行一次安装脚本，再重新启动 SCAN。构建结束会打印 ROS 环境脚本路径。
+安装脚本构建当前灵猫克隆 `HEAD` 对应的工作区，默认放在 `~/capo_scan_ws/<提交号>`。它在构建副本中启用控制器的仿真时钟和 Marsdog 转弯控制，让轨迹标记使用规划坐标系 `odom`，并发布巡游候选点。已有工作区更新后也需运行一次安装脚本，再重新启动 SCAN。构建结束会打印 ROS 环境脚本路径。
 
 在终端 A 启动 Marsdog 家庭仿真。先按第 4.5 节建图并保存数据库，或直接使用已有的 CPU RGB-D 地图。停止 Nav2 和键盘节点后，用 SCAN 探索已观测的可通行区域。
 
@@ -331,7 +331,7 @@ ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1 \
   bash scripts/run_marsdog_gazebo.sh --world house --scenario cmd_vel --duration 600 --viewer
 ~~~
 
-在终端 B 加载 SCAN 和 RTAB-Map 定位。将 `house_textured.db` 换成对应场景中通过 CPU RGB-D 建图得到的数据库。
+在终端 B 加载 SCAN 和 RTAB-Map 定位。使用 HF-Net 地图时，按第 4.7 节同时传入数据库和模型。使用常规 CPU RGB-D 地图时，将下例的 `house_textured.db` 换成对应场景的数据库。
 
 ~~~bash
 cd ~/Marsdog-odom
@@ -342,6 +342,8 @@ export ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1
 ros2 launch "$PWD/launch/marsdog_house_scan.launch.py" \
   database_path:="$HOME/marsdog_maps/house_textured.db" use_rviz:=true
 ~~~
+
+`use_rviz:=true` 打开 SCAN 专用视图，固定坐标系为 `map`。绿色箭头显示 CAPO 位姿，浅蓝线显示 SCAN 收到的参考路径，黄到红的曲线显示优化后的局部轨迹，白色球显示规划器处理的航点，紫色小球显示最近一次选路中通过地图和方向检查的候选点。巡游按方向、距离和访问记录给候选点打分。红色点云显示 D435i 深度构建的占用体素，在 Displays 中还可打开膨胀体素、深度点云和局部 A* 绕障路径。
 
 在终端 C 使用相同的 Humble 和 SCAN 环境及 ROS 域，开始 30 秒探索。`Ctrl+C` 可提前结束。客户端提交 SCAN 的空间巡游任务，转发前后速度和偏航速度到 Gazebo 的 `/cmd_vel`。结束时会撤销任务，打印 SCAN 基于 CAPO 里程计确认的停车结果。准备切回 Nav2 时，先结束客户端和终端 B 的启动组，再按第 4.5 节启动定位导航。
 
@@ -357,6 +359,14 @@ source "${CAPO_SCAN_WS:-$HOME/capo_scan_ws}/$SCAN_REV/install/local_setup.bash"
 export ROS_DOMAIN_ID=74 ROS_LOCALHOST_ONLY=1
 python3 -B integration/marsdog_scan_tour.py --seconds 30
 ~~~
+
+要指定一个 SCAN 目标，先结束巡游或键盘控制，再在同一环境中启动点选客户端。
+
+~~~bash
+python3 -B integration/marsdog_scan_tour.py --rviz-goal --seconds 60
+~~~
+
+在 RViz 选择 **2D Goal Pose**，点击白色空闲格并释放鼠标。客户端把点击的 `map` 坐标转换到 `odom`，通过 `/robot_scan/execute` 提交 `move`，并通过现有的任务租约转发速度。只使用点击位置，箭头方向不影响到点判定。完成或失败后可以继续点选另一个目标，`Ctrl+C` 可取消当前任务。SCAN 检查当前位置到目标的参考线段是否处于已知空闲区域，然后生成并跟踪局部避障轨迹。目标在墙后且参考线段穿墙，或线段穿过未知区域时，任务会返回 `NO_VALID_GOAL`。需要规划经过门口的全局路线时，使用 Nav2 的地图导航入口。
 
 在 `elephant` 上重新建图并导出 0.05 m/格的栅格，在线建图和重开数据库各完成一次约 0.9 m 的 Nav2 目标，地图平面终点误差分别为 6.9 cm 和 8.3 cm。历史版本 `4e7041d` 以 0.32 m/s 和 0.55 rad/s 的指令上限进行了 80 秒巡游测试，真值累计行程 9.82 m，机身中心离墙最近约 0.43 m。按导航足迹和场景墙体估算，最小分离距离约为 0.09 m。测试前 30 仿真秒的平均行进速度约为 0.22 m/s，包含等待和转向。后段停在局部地图的未知边缘，任务结束时 SCAN 确认停稳。
 
@@ -390,6 +400,6 @@ ros2 launch "$PWD/launch/marsdog_house_scan.launch.py" \
   database_path:="$HFNET_DB" hfnet_model:="$HFNET_MODEL" use_rviz:=true
 ```
 
-这张地图在默认出生点下方有几格未知栅格。从默认出生点运行 SCAN 时，先按第 4.5 节用键盘低速前进约 0.35 m，进入 RViz 上的白色空闲区。退出键盘节点，再按第 4.6 节在终端 C 启动 `integration/marsdog_scan_tour.py`。
+这张地图在默认出生点下方有几格未知栅格。从默认出生点运行 SCAN 时，先按第 4.5 节用键盘低速前进约 0.35 m，进入 RViz 上的白色空闲区。退出键盘节点，再按第 4.6 节在终端 C 启动巡游或点选客户端。
 
 在 `elephant` 上复测了两个入口，都取得了已存关键帧的 HF-Net 视觉匹配。Nav2 完成了 0.90 m 的目标，地图坐标下的终点误差为 7.6 cm。SCAN 从已知空闲格开始执行 20 秒巡游，真值累计行程约 4.6 m，结束后确认停稳。测试数据库在退出前后逐字节一致。

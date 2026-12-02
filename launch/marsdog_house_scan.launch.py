@@ -51,6 +51,7 @@ def start_stack(_context):
                 "hfnet_model": LaunchConfiguration("hfnet_model"),
                 "localization": LaunchConfiguration("localization"),
                 "use_rviz": LaunchConfiguration("use_rviz"),
+                "rviz_config": str(Path(__file__).resolve().parents[1] / "config/marsdog_house_scan.rviz"),
                 "use_nav2": "false",
             }.items(),
         ),

@@ -1,4 +1,4 @@
-"""Run a SCAN spatial tour on the Gazebo Marsdog velocity interface."""
+"""Run a SCAN tour or execute RViz goals in the Gazebo house."""
 
 import argparse
 import json
@@ -6,7 +6,7 @@ import math
 from pathlib import Path
 import time
 
-from geometry_msgs.msg import Twist, TwistStamped
+from geometry_msgs.msg import Point, PointStamped, PoseStamped, Twist, TwistStamped
 from nav_msgs.msg import OccupancyGrid
 import rclpy
 from rclpy.action import ActionClient
@@ -17,6 +17,7 @@ from rclpy.signals import SignalHandlerOptions
 from rclpy.time import Time
 from robot_local_motion.action import ExecuteLocalMotion
 from std_msgs.msg import Bool, String
+from tf2_ros import Buffer, TransformException, TransformListener
 
 
 COMMAND_RANGES = json.loads(
@@ -44,6 +45,7 @@ class ScanTour(Node):
         self.forwarding = False
         self.next_lease = 0.0
         self.state = None
+        self.pending_goal = None
 
     def on_map(self, message):
         self.map_ready = (
@@ -96,32 +98,83 @@ class ScanTour(Node):
                 and any(endpoint.node_name == "marsdog_gazebo_bridge"
                         for endpoint in self.get_subscriptions_info_by_topic("/cmd_vel")))
 
-    def run(self, seconds):
+    def on_goal(self, goal):
+        point = goal.pose.position
+        if goal.header.frame_id != "map" or not all(math.isfinite(v) for v in (point.x, point.y)):
+            self.get_logger().warning("Select a finite SCAN goal in the map frame")
+            return
+        if self.velocity is not None or self.pending_goal is not None:
+            self.get_logger().warning("Wait for the current SCAN goal to finish")
+            return
+        self.pending_goal = goal
+
+    def listen_for_goals(self, seconds):
+        from tf2_geometry_msgs import do_transform_point
+
+        buffer = Buffer(node=self)
+        self.tf_listener = TransformListener(buffer, self)
+        self.create_subscription(PoseStamped, "/marsdog/scan_goal", self.on_goal, 1)
+        self.get_logger().info("Select a SCAN target with RViz 2D Goal Pose")
+        while rclpy.ok():
+            self.tick()
+            if self.pending_goal is None:
+                continue
+            try:
+                self.wait(lambda: buffer.can_transform("odom", "map", Time()), 5.0,
+                          "Waiting for RTAB-Map localization timed out (map to odom transform)")
+                point = self.pending_goal.pose.position
+                selected = PointStamped(header=self.pending_goal.header, point=Point(x=point.x, y=point.y))
+                transform = buffer.lookup_transform("odom", "map", Time())
+                transformed = do_transform_point(selected, transform)
+                goal = PoseStamped(header=transformed.header)
+                goal.header.stamp = self.get_clock().now().to_msg()
+                goal.pose.position = transformed.point
+                goal.pose.orientation.w = 1.0
+                self.run(seconds, goal)
+            except (TransformException, RuntimeError) as error:
+                self.get_logger().error(str(error))
+            finally:
+                self.pending_goal = None
+
+    def run(self, seconds, goal=None):
         self.wait(self.ready, 35.0, "Missing Gazebo /cmd_vel, RTAB-Map map, or SCAN depth")
         if self.count_publishers("/cmd_vel") != 0:
-            raise RuntimeError("Stop other /cmd_vel publishers before starting SCAN touring")
+            raise RuntimeError("Stop other /cmd_vel publishers before starting SCAN motion")
         self.velocity = self.create_publisher(Twist, "/cmd_vel", 1)
+        mode = "explore" if goal is None else "move"
         request = ExecuteLocalMotion.Goal(
-            mode="explore", target_source="scan", target_id="tour",
+            mode=mode, target_source="scan", target_id="tour" if goal is None else "rviz",
             parameters_json=json.dumps({
                 "schema_version": 1, "timeout_sec": seconds + 12.0,
                 "max_linear_speed": MAX_LINEAR_SPEED, "max_angular_speed": MAX_ANGULAR_SPEED,
             }),
         )
-        pending = self.client.send_goal_async(request, feedback_callback=self.on_feedback)
-        self.wait(pending.done, 5.0, "SCAN did not answer the touring request")
-        handle = pending.result()
-        if not handle.accepted:
-            raise RuntimeError("SCAN rejected the touring request")
-        self.goal_handle = handle
-        self.result = handle.get_result_async()
-        self.forwarding = True
-        self.get_logger().info(f"SCAN tour accepted for {seconds:g} seconds")
-        deadline = time.monotonic() + seconds
-        while not self.result.done() and time.monotonic() < deadline:
-            if self.count_publishers("/cmd_vel") > 1:
-                raise RuntimeError("Another /cmd_vel publisher appeared during SCAN touring")
-            self.tick()
+        if goal is not None:
+            request.goal = goal
+        try:
+            pending = self.client.send_goal_async(request, feedback_callback=self.on_feedback)
+            self.wait(pending.done, 5.0, "SCAN did not answer the motion request")
+            handle = pending.result()
+            if not handle.accepted:
+                raise RuntimeError("SCAN rejected the motion request")
+            self.goal_handle = handle
+            self.result = handle.get_result_async()
+            self.forwarding = True
+            self.get_logger().info(f"SCAN {mode} accepted for {seconds:g} seconds")
+            deadline = time.monotonic() + seconds
+            while not self.result.done() and time.monotonic() < deadline:
+                if self.count_publishers("/cmd_vel") > 1:
+                    raise RuntimeError("Another /cmd_vel publisher appeared during SCAN motion")
+                self.tick()
+            if goal is not None and not self.result.done():
+                raise RuntimeError(f"SCAN did not reach the RViz goal within {seconds:g} seconds")
+        finally:
+            try:
+                self.stop()
+            finally:
+                self.destroy_publisher(self.velocity)
+                self.velocity = self.goal_handle = self.result = self.state = None
+                self.next_lease = 0.0
 
     def stop(self):
         self.forwarding = False
@@ -137,12 +190,13 @@ class ScanTour(Node):
         if not result.stop_confirmed:
             raise RuntimeError("SCAN did not confirm a stop")
         if result.outcome not in ("SUCCEEDED", "CANCELED"):
-            raise RuntimeError(f"SCAN tour ended with {result.outcome}")
+            raise RuntimeError(f"SCAN motion ended with {result.outcome}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--seconds", type=float, default=60.0, help="Tour time in wall seconds")
+    parser.add_argument("--seconds", type=float, default=60.0, help="Wall-second limit per task")
+    parser.add_argument("--rviz-goal", action="store_true", help="Wait for 2D Goal Pose instead of touring")
     args = parser.parse_args()
     if not 1.0 <= args.seconds <= 7188.0:
         parser.error("--seconds must be between 1 and 7188")
@@ -150,12 +204,12 @@ def main():
     rclpy.init(args=[], signal_handler_options=SignalHandlerOptions.NO)
     node = ScanTour()
     try:
-        try:
+        if args.rviz_goal:
+            node.listen_for_goals(args.seconds)
+        else:
             node.run(args.seconds)
-        except KeyboardInterrupt:
-            pass
-        finally:
-            node.stop()
+    except KeyboardInterrupt:
+        pass
     except RuntimeError as error:
         node.get_logger().error(str(error))
         return 1

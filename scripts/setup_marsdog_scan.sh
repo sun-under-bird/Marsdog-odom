@@ -23,6 +23,10 @@ git -C "$1" archive "$scan_revision" \
 # Apply the Gazebo turn controller to the staged copy.
 patch --batch --forward --fuzz=0 -d "$scan_ws/src" -p1 < "$scripts_dir/patches/scan_gazebo_turns.patch"
 
+# The upstream visualizer is stored with CRLF line endings.
+sed -i 's/\r$//' "$scan_ws/src/third_party/scan_planner/src/traj_utils/src/planning_visualization.cpp"
+patch --batch --forward --fuzz=0 -d "$scan_ws/src" -p1 < "$scripts_dir/patches/scan_rviz.patch"
+
 python3 - "$scan_ws/src/robotics/ros2/src/robot_scan_motion/robot_scan_motion/native_controller.py" <<'PY'
 from pathlib import Path
 import sys
